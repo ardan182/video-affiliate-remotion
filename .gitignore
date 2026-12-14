@@ -1,0 +1,36 @@
+# dependencies
+node_modules/
+frontend/node_modules/
+
+# build output
+frontend/dist/
+frontend/.remotion/
+frontend/out/
+
+# python
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+backend/data/
+*.egg-info/
+
+# secrets & local config
+.env
+.env.*
+backend/data/secrets.json
+*.local.json
+
+# runtime media / samples
+samples/
+projects/
+
+# editor / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# logs
+*.log
+logs/

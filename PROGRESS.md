@@ -1,0 +1,161 @@
+# Progres Implementasi — Affiliate Video Studio
+
+Dokumen ini mencatat status nyata pengerjaan. Diperbarui setiap milestone.
+
+Terakhir diperbarui: 14 Desember 2026
+
+## Status ringkas
+
+| Milestone | Status |
+|---|---|
+| M0 — Fondasi & technical spike | Selesai |
+| M1 — Proyek & video | Selesai |
+| M2 — Naskah & pengaturan | Selesai |
+| M3 — Voiceover (TTS) | Selesai |
+| M4 — Whisper & caption | Selesai |
+| M5 — Editor & preset | Selesai |
+| M6 — Render & ekspor | Belum |
+| M7 — Stabilisasi | Belum |
+
+## M0 — Fondasi & technical spike
+
+- [x] Git init + .gitignore
+- [x] Scaffold React + TypeScript + Vite di `frontend/`
+- [x] Install Remotion 4.0.549, Player, CLI
+- [x] Virtualenv Python 3.12 + FastAPI, faster-whisper, google-genai, edge-tts, keyring
+- [x] Kontrak tipe props composition
+- [x] Composition Remotion minimal + Player
+- [x] Render 720p uji berhasil
+- [x] FastAPI health + deteksi runtime (node, ffmpeg, whisper)
+- [x] Uji faster-whisper pada audio ucapan nyata
+- [x] Catat versi runtime & hasil spike
+
+### Hasil spike M0
+
+- Node v24.24.0, npm 11.21.3, Python 3.12.10, FFmpeg/FFprobe 9.1.
+- Remotion 4.0.549 + Chrome Headless Shell 158.0.8127.2 terunduh otomatis.
+- Render `AffiliateVideo` 720×1280, 30 fps, 6 detik: **±17,3 detik** setelah bundel pertama (bundel awal ±24,5 detik).
+- Output tervalidasi FFprobe: H.264 + AAC, 6,016 detik.
+- faster-whisper `tiny` int8 CPU pada audio Indonesia 8,7 detik: 0,93 detik transkripsi, word timestamps keluar.
+- **Kompatibilitas penting:** av 19 mematahkan faster-whisper 1.2.1 (`metadata_errors`). Pin **av==16.1.0**.
+- Belum diukur: 1080p, model Small, render 3 menit. Akan diukur di M6/M7.
+
+## M1 — Proyek & video
+
+- [x] Skema SQLite: proyek, settings, jobs, presets, renders
+- [x] Struktur folder proyek + `project.json` dengan penulisan atomik
+- [x] API daftar, buat, ubah nama, pindah folder, hapus, dan buka folder proyek
+- [x] Upload MP4: validasi FFprobe, batas 3 menit, poster, arsip video lama
+- [x] Streaming media lokal dengan dukungan HTTP Range
+- [x] Shell aplikasi: topbar, breadcrumb, status layanan, beranda proyek
+- [x] Halaman proyek dengan stepper 1 Video → 2 Naskah → 3 VO & Caption → 4 Editor
+- [x] Upload drag-and-drop + progress nyata, metadata sumber, ganti video
+- [x] Kelola proyek: ubah nama, pindah folder induk, hapus dengan konfirmasi
+- [x] Pengaturan: folder proyek, model Whisper, bahasa caption, penyedia TTS
+- [x] Status runtime (Node, FFmpeg, Remotion, Python, Whisper, Chromium)
+- [x] Uji API dan uji browser end-to-end
+
+### Hasil uji M1
+
+- `pytest`: **13 tes lolos** (proyek, upload, Range media, settings, keamanan path, hapus).
+- Uji browser headless: buat proyek → upload video 6 detik → cek metadata → ubah nama → simpan pengaturan → hapus proyek. **Lolos.**
+- Video uji tervalidasi: MP4 H.264/AAC, 720×1280, 30 fps, 6 detik; poster JPG dibuat.
+- Video pengganti diarsipkan ke `input/archive/`, sumber aktif tetap `input/source.mp4`.
+- Catatan lingkungan: port 5173 di mesin ini dipakai aplikasi lokal lain; uji memakai frontend port **5180** dan proxy `/api` tetap bekerja.
+
+## M2 — Naskah & pengaturan
+
+- [x] Tahap 2 Naskah aktif di halaman proyek (sebelumnya placeholder)
+- [x] Data produk: nama, deskripsi, manfaat, target pembeli, harga/promo opsional
+- [x] Editor naskah tulis/tempel dengan autosave (debounce 700 ms, antrean simpan berurutan)
+- [x] Indikator simpan nyata: tersimpan / belum tersimpan / menyimpan / gagal + coba lagi
+- [x] Estimasi durasi dari jumlah kata + peringatan bila >3 menit atau jauh dari target/video
+- [x] Target durasi preset 30 dtk / 1 mnt / 2 mnt + custom 5–180 detik
+- [x] Bahasa naskah Indonesia/English; jumlah variasi draft 1/3/5 tersimpan untuk tahap VO
+- [x] Kartu varian naskah dapat diedit satu per satu dan dipilih sebagai naskah aktif
+- [x] API `PUT /api/projects/{id}/script` dengan validasi (target, bahasa, varian, batas karakter)
+- [x] Salinan `script/selected-script.txt` + `script/drafts.json` di folder proyek
+- [x] Mengubah teks/bahasa naskah membatalkan VO & caption lama (tidak lagi cocok)
+- [x] Tab "Buat draft Google" tampil nonaktif jujur — aktif di M3 bersama TTS & API key
+
+### Hasil uji M2
+
+- `pytest`: **18 tes lolos** (13 M1 + 5 naskah: simpan produk+naskah, validasi, invalidasi VO, varian, kompatibilitas manifest lama).
+- Uji browser headless: buat proyek → isi produk + naskah → autosave → target custom 45 dtk → reload. **Lolos**, nilai terbaca kembali persis.
+- E2E M1 dijalankan ulang: **tetap lolos** (tidak ada regresi).
+- Lint Oxlint bersih; `npm run build` berhasil.
+- Catatan: backend `--reload` lama tidak selalu memuat route baru; restart backend setelah perubahan API besar.
+
+## M3 — Voiceover (TTS)
+
+- [x] Tahap 3 VO aktif: ringkasan naskah, penyedia, bahasa, gaya, pilihan suara
+- [x] Penyimpanan API key lokal (keyring Windows, fallback file privat) — tidak pernah ke frontend/log/project.json
+- [x] Pengaturan: isi/ganti/hapus key Gemini & Google Cloud, uji koneksi, status hanya ••••4 digit terakhir
+- [x] Model Gemini Flash/Pro dapat dipilih (default `gemini-2.5-flash-preview-tts`)
+- [x] Katalog suara: 25 suara Gemini, Google Cloud (live dari API bila key ada, curated bila tidak), Edge (live)
+- [x] Sistem job persisten: satu job berat aktif (409 bila bentrok), polling status nyata, batal, coba lagi, pemulihan setelah restart
+- [x] Pembuatan VO per provider; naskah panjang dipecah per kalimat dan digabung kembali
+- [x] Contoh suara per kartu (job preview, ter-cache per kombinasi di folder proyek)
+- [x] Import audio MP3/WAV/M4A/OGG/OPUS/FLAC dengan validasi & progress upload
+- [x] Semua VO dinormalisasi ke `audio/voiceover.wav` mono 48 kHz; metadata provider/suara/gaya/durasi/hash naskah di manifest
+- [x] VO >3 menit ditolak; VO baru menggugurkan caption lama; mengubah naskah menggugurkan VO (M2)
+
+### Hasil uji M3
+
+- `pytest`: **28 tes lolos** (18 lama + 10 baru: kebocoran kunci, chunking, parsing audio L16 Gemini, katalog suara, VO Edge sungguhan, konflik satu job 409, import audio).
+- Uji browser: isi key Gemini palsu → tersimpan sebagai status ••••9999 → hapus lagi; proyek → naskah → contoh suara Edge → buat VO → pemutar muncul. **Lolos.** Kunci palsu dibersihkan dari keyring setelah uji.
+- E2E M1 + M2 dijalankan ulang: **tetap lolos**.
+- Lint Oxlint bersih; `npm run build` berhasil.
+- Belum teruji dengan key asli: panggilan Gemini TTS & Google Cloud TTS sungguhan (butuh key pengguna di Pengaturan). Jalur Edge & import terbukti jalan; Gemini memakai SDK resmi + penanganan audio L16 yang diuji satuan.
+
+## M4 — Whisper & caption
+
+- [x] Job transkripsi lokal faster-whisper (int8 CPU, model dari Pengaturan, default Small)
+- [x] Word timestamps → kata kanonis; cue dikelompokkan backend (maks 6 kata / 3,5 dtk / 42 karakter, pecah di akhir kalimat & jeda)
+- [x] Bahasa caption: Indonesia / Inggris / Otomatis; nama produk dipakai sebagai petunjuk konteks transkripsi
+- [x] Panel progres job nyata: tahap memuat model (info unduhan pertama ±466 MB Small), jumlah kata terdeteksi, batal & coba lagi
+- [x] Panel caption di tahap 3: pratinjau kata aktif mengikuti pemutar VO, daftar cue dengan jam, klik jam untuk melompat
+- [x] Koreksi teks per baris dengan validasi jumlah kata tetap (timing tidak bisa diedit manual)
+- [x] Kata berkeyakinan rendah (<0,6) ditandai agar mudah diperiksa ejaannya
+- [x] Kanonis di `captions/captions.json` + manifest; format SRT disiapkan dari cue yang sama (muncul setelah render M6)
+- [x] Caption otomatis gugur bila VO dibuat ulang atau naskah berubah (M2/M3)
+
+### Hasil uji M4
+
+- `pytest`: **32 tes lolos** (28 lama + 4 baru: pengelompokan cue, batas kata, format SRT, alur Whisper + koreksi + tolak jumlah kata salah).
+- Uji browser: VO Edge → Buat caption (model tiny untuk uji) → 14 kata / 4 cue → koreksi baris pertama → Simpan → reload tetap tersimpan; klik jam melompat ke cue aktif. **Lolos.**
+- E2E M1–M3 dijalankan ulang: **tetap lolos**. Lint & build bersih.
+- Catatan kualitas: model tiny salah dengar "serum" → "serung" pada uji (ditandai ⚠). Model Small (default Pengaturan) jauh lebih akurat; unduhan ±466 MB hanya sekali.
+- Pengaturan uji dikembalikan: provider Gemini, model Whisper Small.
+
+## M5 — Editor & preset
+
+- [x] Tahap 4 Editor aktif: Remotion Player memakai video + VO + caption proyek (props yang sama dengan renderer)
+- [x] Rasio 9:16/16:9 × resolusi 720p/1080p; durasi hasil mengikuti VO (video lebih panjang dipotong)
+- [x] Grid preset 1:1 di atas footage dengan contoh caption nyata: Clean Bold, Karaoke Highlight, Neon Promo, Minimal Product
+- [x] Preset kustom: simpan tampilan saat ini, terapkan, hapus (tersimpan di SQLite)
+- [x] Video: fit Penuhi/Paskan/Latar blur, fokus X/Y, perilaku video lebih pendek (tahan frame terakhir / ulangi)
+- [x] Caption: ukuran (basis 720p, diskalakan otomatis ke 1080p), posisi, jarak, lebar, warna teks/kata aktif, outline, latar, huruf besar
+- [x] CTA: teks bebas + saran cepat, posisi, durasi tampil di akhir, warna
+- [x] Watermark: teks atau logo gambar (unggah PNG/JPG/WebP → dinormalisasi), posisi, ukuran, transparansi
+- [x] Audio: volume VO, volume audio asli, musik latar (unggah ke proyek, diulang otomatis) + ducking mengikuti kata caption
+- [x] Timeline Video/VO/Caption/Musik/Overlay dengan playhead dan klik-untuk-lompat (caption tidak bisa diseret)
+- [x] Autosave konfigurasi editor ke manifest (API tervalidasi ketat: rasio, warna, rentang nilai)
+- [x] Editor dimuat lazy — bundle awal tetap ringan
+
+### Hasil uji M5
+
+- `pytest`: **37 tes lolos** (32 lama + 5 baru: simpan editor, validasi rasio/warna/fokus, musik, logo watermark, CRUD preset kustom).
+- Uji browser: alur penuh video→naskah→VO→caption→Editor; terapkan Neon Promo, rasio 16:9, mode blur, simpan preset kustom, unggah musik; reload dan pastikan preset kustom aktif + 1280×720. **Lolos.** Screenshot menunjukkan Player dengan latar blur, caption Neon, watermark, dan timeline lengkap.
+- E2E M1–M4 dijalankan ulang: **tetap lolos**. Lint & build bersih.
+- Catatan: tombol render di editor masih nonaktif berlabel "Tahap 6" — render MP4 + SRT adalah M6.
+
+## Keputusan yang sudah dikunci
+
+- Folder proyek default: `D:\AffiliateProjects`
+- Resolusi default: 720p (1080p tersedia)
+- TTS: Gemini, Google Cloud, Edge, dan import VO; provider dipilih di Pengaturan
+- Generate naskah: Gemini (Cloud TTS tidak membuat teks)
+- Import naskah tahap awal: paste teks
+- Caption: faster-whisper Small int8 + word timestamps
+- Satu job berat aktif; progress nyata; cancel & retry

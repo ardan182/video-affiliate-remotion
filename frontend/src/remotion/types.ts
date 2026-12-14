@@ -1,0 +1,104 @@
+export type CaptionWord = {
+  text: string;
+  startMs: number;
+  endMs: number;
+  probability?: number;
+};
+
+export type CaptionCue = {
+  startMs: number;
+  endMs: number;
+  text: string;
+  wordIndexes: number[];
+};
+
+export type CaptionsData = {
+  language: string;
+  durationMs: number;
+  words: CaptionWord[];
+  cues: CaptionCue[];
+};
+
+export type PresetId =
+  | "clean-bold"
+  | "karaoke-highlight"
+  | "neon-promo"
+  | "minimal-product";
+
+export type CaptionStyle = {
+  fontSize: number;
+  fontWeight: number;
+  letterSpacing: number;
+  color: string;
+  highlightColor: string;
+  highlightTextColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  position: "top" | "center" | "bottom";
+  offsetPercent: number;
+  uppercase: boolean;
+  maxWidthPercent: number;
+  background: string;
+  cornerRadius: number;
+  paddingX: number;
+  paddingY: number;
+};
+
+export type CtaStyle = {
+  enabled: boolean;
+  text: string;
+  backgroundColor: string;
+  textColor: string;
+  borderColor: string;
+  position: "top" | "bottom";
+  offsetPercent: number;
+  showLastMs: number;
+};
+
+export type WatermarkStyle = {
+  enabled: boolean;
+  text: string;
+  imageSrc?: string;
+  opacity: number;
+  position: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  sizePercent: number;
+};
+
+export type AudioSettings = {
+  sourceVolume: number;
+  musicVolume: number;
+  ducking: boolean;
+  voiceoverVolume: number;
+};
+
+export type VideoSettings = {
+  fit: "cover" | "contain" | "blur";
+  focusX: number;
+  focusY: number;
+  shortVideoBehavior: "loop" | "freeze";
+};
+
+export type EditorConfig = {
+  presetId: PresetId | string;
+  ratio: "9:16" | "16:9";
+  resolution: "720p" | "1080p";
+  video: VideoSettings;
+  captions: CaptionStyle;
+  cta: CtaStyle;
+  watermark: WatermarkStyle;
+  audio: AudioSettings;
+};
+
+export type AffiliateVideoProps = {
+  /** Absolute URL served by the local backend, or a staticFile() path during the spike. */
+  videoSrc: string;
+  voiceSrc: string;
+  musicSrc?: string | null;
+  width: number;
+  height: number;
+  fps: number;
+  durationMs: number;
+  sourceDurationMs: number;
+  captions: CaptionsData | null;
+  editor: EditorConfig;
+};
