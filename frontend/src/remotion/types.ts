@@ -129,9 +129,43 @@ export type EditorConfig = {
   effects: EffectsSettings;
 };
 
+export type ClipEffectName =
+  | "none"
+  | "vivid"
+  | "warm"
+  | "cool"
+  | "mono"
+  | "vignette";
+
+export type ClipMotionPresetName =
+  | "inherit"
+  | "none"
+  | "zoom-in"
+  | "zoom-out"
+  | "pan-left"
+  | "pan-right";
+
+export type ClipMotionStrengthName = "halus" | "sedang" | "kuat";
+
+export type ClipScene = {
+  src: string;
+  durationMs: number;
+  sourceInMs: number;
+  effect: ClipEffectName;
+  motionPreset: ClipMotionPresetName;
+  motionStrength: ClipMotionStrengthName;
+  hasAudio: boolean;
+  transitionToNext: {
+    type: "cut" | "fade" | "slide-left" | "slide-up" | "wipe-right" | "flip";
+    durationMs: number;
+  };
+};
+
 export type AffiliateVideoProps = {
   /** Absolute URL served by the local backend, or a staticFile() path during the spike. */
   videoSrc: string;
+  /** Susunan klip multi-video (M9). Kosong/null = jalur video tunggal lama. */
+  clips?: ClipScene[] | null;
   voiceSrc: string;
   musicSrc?: string | null;
   width: number;

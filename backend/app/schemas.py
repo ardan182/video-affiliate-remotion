@@ -199,3 +199,29 @@ class CustomPresetRequest(BaseModel):
 
 class RenderRequest(BaseModel):
     editor: EditorConfigInput | None = None
+
+
+class ClipTransitionInput(BaseModel):
+    type: Literal["cut", "fade", "slide-left", "slide-up", "wipe-right", "flip"] = "cut"
+    durationMs: int = Field(default=0, ge=0, le=2000)
+
+
+class ClipInput(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    title: str = Field(default="", max_length=120)
+    sourceInMs: int = Field(default=0, ge=0)
+    durationMs: int = Field(default=1000, ge=1000)
+    effect: Literal["none", "vivid", "warm", "cool", "mono", "vignette"] = "none"
+    motionPreset: Literal[
+        "inherit", "none", "zoom-in", "zoom-out", "pan-left", "pan-right"
+    ] = "inherit"
+    motionStrength: Literal["halus", "sedang", "kuat"] = "sedang"
+    transitionToNext: ClipTransitionInput = Field(default_factory=ClipTransitionInput)
+
+
+class ClipsUpdateRequest(BaseModel):
+    clips: list[ClipInput] = Field(default_factory=list, max_length=50)
+
+
+class ClipSplitRequest(BaseModel):
+    atMs: int = Field(ge=1000)

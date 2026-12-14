@@ -162,6 +162,9 @@ Prioritas: **P0** wajib untuk MVP, **P1** penting setelah alur inti stabil, **P2
 - **P1 — Penempatan:** kontrol posisi CTA/caption/watermark dengan batas area aman platform.
 - **P0 — Efek & animasi (M8):** animasi caption (tanpa/pop/slide naik/ketik/karaoke bounce), animasi CTA (tanpa/pop/slide naik), gerakan kamera (diam/zoom masuk/zoom keluar/geser kiri/geser kanan), dan intensitas efek — semuanya memakai util animasi Remotion (`spring`, `interpolate`, `@remotion/transitions`) dan tersimpan per proyek/preset kustom. Setiap preset sistem memberi default efek sendiri.
 - **P0 — Kartu intro/outro (M8):** layar pembuka/penutup sebagai overlay di atas footage dengan transisi Remotion (fade, slide, wipe, flip; `TransitionSeries` + `springTiming`). Durasi kartu tidak mengubah durasi VO/caption; durasi kartu dibatasi sepertiga durasi total agar footage tetap terlihat.
+- **P0 — Multi-klip (M9):** proyek dapat berisi banyak klip video yang disusun berurutan di timeline. Setiap klip menyimpan berkas sendiri (`input/clips/`), titik mulai sumber, durasi tampil, efek warna, gerak kamera, dan transisi ke klip berikutnya. Proyek lama dengan satu video bermigrasi otomatis menjadi satu klip.
+- **P0 — Timeline editor (M9):** trek Klip (thumbnail, seret-ubah urutan, tarik ujung untuk durasi), Caption, Suara TTS (waveform), Musik, dan Overlay (chip intro/outro/CTA/watermark yang bisa diubah durasinya). Tombol bulat di setiap sambungan membuka pemilih transisi (potong, pudar, geser, sapuan, balik) dengan cakupan sambungan ini/semua/acak. Dilengkapi zoom, magnet, undo/redo, potong di playhead, dan drag-drop file MP4 ke timeline.
+- **P0 — Durasi multi-klip (M9):** total video tetap mengikuti VO. Transisi non-potong meng-overlap sambungan; sisa setelah klip terakhir diisi freeze/loop sesuai pengaturan; bagian klip yang melewati batas VO ditandai arsir di timeline dan tidak ikut render.
 
 #### Backlog efek Fase 3 (belum dikerjakan)
 

@@ -17,6 +17,7 @@ Terakhir diperbarui: 15 Desember 2026
 | M6 — Render & ekspor | Selesai |
 | M7 — Stabilisasi | Selesai |
 | M8 — Efek & transisi Remotion | Selesai |
+| M9 — Timeline multi-klip, transisi & efek per klip | Selesai |
 
 ## M0 — Fondasi & technical spike
 
@@ -202,6 +203,22 @@ Terakhir diperbarui: 15 Desember 2026
 - Smoke render jalur aplikasi dengan semua efek aktif (karaoke bounce + zoom-in + intro slide-left + outro flip): **sukses**, MP4 720×1280, durasi 8.704 ms tetap mengikuti VO 8.712 ms. Frame intro card, caption karaoke, CTA slide-up, dan outro card terverifikasi visual.
 - `pytest`: **52 tes lolos** (49 lama + 3 baru: default efek untuk config lama, round-trip efek termasuk intro/outro, penolakan nilai efek tidak valid).
 - E2E M1–M7 dijalankan ulang: **tetap lolos**. Lint bersih (hanya warning lama), build bersih.
+
+## M9 — Timeline multi-klip, transisi & efek per klip
+
+Timeline lama (bar statis tanpa interaksi) diganti timeline editor sungguhan meniru pola PLANET STORY, dan proyek kini mendukung banyak klip.
+
+- [x] **Backend klip:** manifest `clips[]` (berkas per klip di `input/clips/`, poster per klip, `sourceInMs`, durasi tampil, efek warna, gerak kamera, transisi ke klip berikutnya). Proyek lama bermigrasi otomatis menjadi satu klip dari `input/source.mp4` (ID migrasi deterministik); field `video` lama tetap disinkronkan ke klip pertama. Endpoint: `POST/PUT/DELETE /api/projects/{id}/clips`, `POST .../clips/{id}/split` — semua dijaga `require_no_active_job`, divalidasi (durasi ≥1 dtk, bagian klip tidak melewati sumber, transisi ≤ setengah klip tetangga, total ≤6 menit).
+- [x] **Komposisi:** `AffiliateVideo` menerima `clips[]` dan merangkainya dengan `TransitionSeries` (cut/fade/slide/wipe/flip). Total tetap durasi VO; sisa diisi freeze/loop klip terakhir; kamera + efek warna (vivid/hangat/dingin/mono/vignette) per klip, gerak "Ikuti global" mewarisi pengaturan M8. Jalur video tunggal lama tetap ada sebagai fallback.
+- [x] **Timeline UI baru:** toolbar (undo/redo, Potong `Ctrl+B`, Magnet, Segarkan, zoom 1–8×), ruler adaptif, playhead + scrub, garis snap; trek Klip (kartu ber-thumbnail: seret-ubah urutan, tarik ujung kanan untuk durasi, tombol bulat transisi di sambungan dengan popover cakupan *Sambungan ini/Semua/Acak*), Caption, Suara TTS (waveform WebAudio), Musik, Overlay (chip intro/outro/CTA bisa diubah durasinya dengan drag). "+ Tambah klip" dan drag-drop MP4 ke trek. Bagian klip melewati VO diarsir. Tinggi timeline bisa di-resize.
+- [x] **Inspector tab:** Klip (kontrol per klip terpilih: nama, mulai-dari-sumber, durasi, kamera + kekuatan, efek warna, transisi) · Preset · Caption · Overlay · Efek · Audio. Undo/redo editor+klip, `Space` putar/jeda, `Delete` hapus klip. Tahap 1 kini mengelola daftar klip (multi-upload + hapus per klip).
+
+### Hasil uji M9
+
+- Smoke render jalur aplikasi (2 klip: vivid+zoom-in kuat → fade 0,6 dtk → warm+pan-left dari detik ke-1, sisa freeze): **sukses**, MP4 720×1280, durasi 8.704 ms tetap mengikuti VO 8.712 ms; frame klip 1, tengah transisi, klip 2, dan ekor freeze terverifikasi visual.
+- `pytest`: **58 tes lolos** (52 lama + 6 baru di `test_clips_m9.py`: migrasi legacy, upload+sisip, reorder/trim/transisi, validasi, split+hapus berkas bersama, props render).
+- E2E baru `e2e-m9`: unggah 2 klip di tahap 1 → timeline 2 kartu → transisi "Pudar" via tombol sambungan → efek Vivid klip 2 → render, durasi ≈ VO + SRT. **Lolos.** E2E M1–M8 dijalankan ulang: **tetap lolos** (M5 disesuaikan ke tab Audio + trek musik baru). Lint bersih (warning lama + only-export-components untuk helper timeline), build bersih.
+- Catatan: proyek `msglow` milik pengguna sudah berisi 2 klip sungguhan (klip legacy + satu klip baru) dengan transisi pudar — terverifikasi tampil benar di timeline baru.
 
 ## Keputusan yang sudah dikunci
 

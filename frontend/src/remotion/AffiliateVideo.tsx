@@ -24,9 +24,12 @@ import { wipe } from "@remotion/transitions/wipe";
 import { flip } from "@remotion/transitions/flip";
 import type {
   AffiliateVideoProps,
+  CameraMotion,
   CaptionCue,
   CardStyle,
   CardTransition,
+  ClipEffectName,
+  ClipScene,
   EffectsSettings,
 } from "./types";
 
@@ -87,7 +90,7 @@ const normalizeEffects = (
 });
 
 const presentationFor = (
-  transition: CardTransition,
+  transition: CardTransition | "cut",
 ): TransitionPresentation<Record<string, unknown>> => {
   switch (transition) {
     case "slide-left":
@@ -220,8 +223,237 @@ const CardOverlay: React.FC<{
   );
 };
 
+const EFFECT_FILTERS: Record<ClipEffectName, string | undefined> = {
+  none: undefined,
+  vivid: "saturate(1.35) contrast(1.08)",
+  warm: "sepia(0.28) saturate(1.12) hue-rotate(-10deg) brightness(1.03)",
+  cool: "hue-rotate(14deg) saturate(1.05) brightness(1.02)",
+  mono: "grayscale(1) contrast(1.12)",
+  vignette: undefined,
+};
+
+const STRENGTH_AMOUNT: Record<string, number> = {
+  halus: 0.045,
+  sedang: 0.09,
+  kuat: 0.16,
+};
+
+const ClipSceneLayer: React.FC<{
+  clip: ClipScene;
+  sceneFrames: number;
+  extendFrames: number;
+  fit: "cover" | "contain" | "blur";
+  focusX: number;
+  focusY: number;
+  sourceVolume: number;
+  isRendering: boolean;
+  globalPreset: CameraMotion;
+  globalIntensityK: number;
+  shortBehavior: "loop" | "freeze";
+}> = ({
+  clip,
+  sceneFrames,
+  extendFrames,
+  fit,
+  focusX,
+  focusY,
+  sourceVolume,
+  isRendering,
+  globalPreset,
+  globalIntensityK,
+  shortBehavior,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const VideoComponent = isRendering ? OffthreadVideo : Video;
+
+  const startFrom = Math.max(0, Math.round((clip.sourceInMs / 1000) * fps));
+  const clipFrames = Math.max(1, Math.round((clip.durationMs / 1000) * fps));
+  const effectFilter = EFFECT_FILTERS[clip.effect];
+
+  const preset: CameraMotion =
+    clip.motionPreset === "inherit" ? globalPreset : clip.motionPreset;
+  const amount =
+    clip.motionPreset === "inherit"
+      ? 0.08 * globalIntensityK
+      : (STRENGTH_AMOUNT[clip.motionStrength] ?? 0.09);
+  const progress = sceneFrames > 1 ? Math.min(1, Math.max(0, frame / (sceneFrames - 1))) : 0;
+  let camScale = 1;
+  let camTranslateX = 0;
+  switch (preset) {
+    case "zoom-in":
+      camScale = 1 + amount * progress;
+      break;
+    case "zoom-out":
+      camScale = 1 + amount * (1 - progress);
+      break;
+    case "pan-left":
+      camScale = 1 + amount * 0.875;
+      camTranslateX = -3 * (amount / 0.08) * progress;
+      break;
+    case "pan-right":
+      camScale = 1 + amount * 0.875;
+      camTranslateX = 3 * (amount / 0.08) * progress;
+      break;
+    default:
+      break;
+  }
+  const transform =
+    preset === "none" ? undefined : `scale(${camScale}) translateX(${camTranslateX}%)`;
+
+  const fitStyle = (mode: "cover" | "contain"): React.CSSProperties => ({
+    width: "100%",
+    height: "100%",
+    objectFit: mode,
+    objectPosition: `${focusX}% ${focusY}%`,
+  });
+
+  const videoNode = (
+    <>
+      {fit === "blur" ? (
+        <>
+          <VideoComponent
+            src={clip.src}
+            startFrom={startFrom}
+            muted={false}
+            volume={0}
+            style={{
+              ...fitStyle("cover"),
+              filter: `blur(28px) brightness(0.65)${effectFilter ? ` ${effectFilter}` : ""}`,
+              transform: "scale(1.18)",
+            }}
+          />
+          <VideoComponent
+            src={clip.src}
+            startFrom={startFrom}
+            muted={false}
+            volume={sourceVolume}
+            style={{ ...fitStyle("contain"), filter: effectFilter }}
+          />
+        </>
+      ) : (
+        <VideoComponent
+          src={clip.src}
+          startFrom={startFrom}
+          muted={false}
+          volume={sourceVolume}
+          style={{ ...fitStyle(fit), filter: effectFilter }}
+        />
+      )}
+      {clip.effect === "vignette" && (
+        <AbsoluteFill
+          style={{
+            background:
+              "radial-gradient(ellipse at center, transparent 52%, rgba(0,0,0,0.5) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      )}
+    </>
+  );
+
+  const extended =
+    extendFrames > 0 ? (
+      shortBehavior === "loop" ? (
+        <Loop durationInFrames={clipFrames}>{videoNode}</Loop>
+      ) : (
+        <Freeze frame={clipFrames - 1} active={(f) => f >= clipFrames}>
+          {videoNode}
+        </Freeze>
+      )
+    ) : (
+      videoNode
+    );
+
+  return (
+    <AbsoluteFill style={transform ? { transform } : undefined}>
+      {extended}
+    </AbsoluteFill>
+  );
+};
+
+const ClipsLayer: React.FC<{
+  clips: ClipScene[];
+  totalFrames: number;
+  fit: "cover" | "contain" | "blur";
+  focusX: number;
+  focusY: number;
+  sourceVolume: number;
+  isRendering: boolean;
+  globalPreset: CameraMotion;
+  globalIntensityK: number;
+  shortBehavior: "loop" | "freeze";
+}> = ({
+  clips,
+  totalFrames,
+  fit,
+  focusX,
+  focusY,
+  sourceVolume,
+  isRendering,
+  globalPreset,
+  globalIntensityK,
+  shortBehavior,
+}) => {
+  const { fps } = useVideoConfig();
+  const frames = clips.map((clip) =>
+    Math.max(1, Math.round((clip.durationMs / 1000) * fps)),
+  );
+  const transFrames = clips.map((clip, index) =>
+    index < clips.length - 1 && clip.transitionToNext.type !== "cut"
+      ? Math.max(1, Math.round((clip.transitionToNext.durationMs / 1000) * fps))
+      : 0,
+  );
+  const totalClips =
+    frames.reduce((sum, value) => sum + value, 0) -
+    transFrames.reduce((sum, value) => sum + value, 0);
+  const deficit = totalFrames - totalClips;
+  const sceneFrames = [...frames];
+  let extendFrames = 0;
+  if (deficit > 0 && sceneFrames.length > 0) {
+    sceneFrames[sceneFrames.length - 1] += deficit;
+    extendFrames = deficit;
+  }
+
+  const children: React.ReactNode[] = [];
+  clips.forEach((clip, index) => {
+    children.push(
+      <TransitionSeries.Sequence
+        key={`scene-${index}`}
+        durationInFrames={sceneFrames[index]}
+      >
+        <ClipSceneLayer
+          clip={clip}
+          sceneFrames={sceneFrames[index]}
+          extendFrames={index === clips.length - 1 ? extendFrames : 0}
+          fit={fit}
+          focusX={focusX}
+          focusY={focusY}
+          sourceVolume={sourceVolume}
+          isRendering={isRendering}
+          globalPreset={globalPreset}
+          globalIntensityK={globalIntensityK}
+          shortBehavior={shortBehavior}
+        />
+      </TransitionSeries.Sequence>,
+    );
+    if (index < clips.length - 1 && transFrames[index] > 0) {
+      children.push(
+        <TransitionSeries.Transition
+          key={`trans-${index}`}
+          presentation={presentationFor(clip.transitionToNext.type)}
+          timing={springTiming({ durationInFrames: transFrames[index] })}
+        />,
+      );
+    }
+  });
+
+  return <TransitionSeries>{children}</TransitionSeries>;
+};
+
 export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
   videoSrc,
+  clips,
   voiceSrc,
   musicSrc,
   width,
@@ -451,18 +683,33 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#141210" }}>
-      <AbsoluteFill style={cameraTransform ? { transform: cameraTransform } : undefined}>
-        {needsAdjustment && editor.video.shortVideoBehavior === "loop" ? (
-          <Loop durationInFrames={sourceFrames}>{renderVideo()}</Loop>
-        ) : needsAdjustment &&
-          editor.video.shortVideoBehavior === "freeze" ? (
-          <Freeze frame={sourceFrames - 1} active={(f) => f >= sourceFrames}>
-            {renderVideo()}
-          </Freeze>
-        ) : (
-          renderVideo()
-        )}
-      </AbsoluteFill>
+      {clips && clips.length > 0 ? (
+        <ClipsLayer
+          clips={clips}
+          totalFrames={totalFrames}
+          fit={editor.video.fit}
+          focusX={editor.video.focusX}
+          focusY={editor.video.focusY}
+          sourceVolume={editor.audio.sourceVolume}
+          isRendering={isRendering}
+          globalPreset={effects.cameraMotion}
+          globalIntensityK={intensityK}
+          shortBehavior={editor.video.shortVideoBehavior}
+        />
+      ) : (
+        <AbsoluteFill style={cameraTransform ? { transform: cameraTransform } : undefined}>
+          {needsAdjustment && editor.video.shortVideoBehavior === "loop" ? (
+            <Loop durationInFrames={sourceFrames}>{renderVideo()}</Loop>
+          ) : needsAdjustment &&
+            editor.video.shortVideoBehavior === "freeze" ? (
+            <Freeze frame={sourceFrames - 1} active={(f) => f >= sourceFrames}>
+              {renderVideo()}
+            </Freeze>
+          ) : (
+            renderVideo()
+          )}
+        </AbsoluteFill>
+      )}
 
       <AbsoluteFill
         style={{

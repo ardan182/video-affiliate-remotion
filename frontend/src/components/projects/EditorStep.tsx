@@ -7,13 +7,18 @@ import {
   Check,
   Clapperboard,
   Download,
+  Film,
   FolderOpen,
+  Layers,
   LoaderCircle,
   Music,
   Play,
   Plus,
   RefreshCw,
+  Scissors,
+  Sparkles,
   Trash2,
+  Type,
   Upload,
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
@@ -29,7 +34,13 @@ import {
   useJob,
   useRenderPreflight,
 } from "../../lib/queries";
-import type { EditorConfig, Project } from "../../lib/types";
+import type {
+  ClipUpdate,
+  EditorConfig,
+  Project,
+  ProjectClip,
+} from "../../lib/types";
+import { Timeline, clampTransitions, layoutClips } from "../editor/Timeline";
 import { AffiliateVideo } from "../../remotion/AffiliateVideo";
 import {
   PRESETS,
@@ -71,6 +82,20 @@ const toPayload = (editor: EditorConfig): EditorConfig => ({
   ...editor,
   watermark: { ...editor.watermark, imageSrc: undefined },
 });
+
+const toClipUpdate = (clip: ProjectClip): ClipUpdate => ({
+  id: clip.id,
+  title: clip.title,
+  sourceInMs: clip.sourceInMs,
+  durationMs: clip.durationMs,
+  effect: clip.effect,
+  motionPreset: clip.motionPreset,
+  motionStrength: clip.motionStrength,
+  transitionToNext: { ...clip.transitionToNext },
+});
+
+const clipsJsonOf = (clips: ProjectClip[]): string =>
+  JSON.stringify(clips.map(toClipUpdate));
 
 const outputDims = (editor: EditorConfig) => {
   if (editor.ratio === "16:9") {
@@ -207,6 +232,33 @@ export const EditorStep = ({
   const [nowMs, setNowMs] = useState(0);
   const playerRef = useRef<PlayerRef>(null);
 
+  const [clips, setClips] = useState<ProjectClip[]>(() => project.clips ?? []);
+  const clipsSavedJsonRef = useRef<string>(clipsJsonOf(project.clips ?? []));
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<
+    "klip" | "preset" | "caption" | "overlay" | "efek" | "audio"
+  >("preset");
+  const [uploadingClips, setUploadingClips] = useState(false);
+  const [tlHeight, setTlHeight] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem("tl-height"));
+      return saved >= 260 && saved <= 540 ? saved : 320;
+    } catch {
+      return 320;
+    }
+  });
+
+  const clipInputRef = useRef<HTMLInputElement>(null);
+
+  const snapshotOf = (ed: EditorConfig, cl: ProjectClip[]): string =>
+    JSON.stringify({ e: toPayload(ed), c: cl.map(toClipUpdate) });
+  const historyRef = useRef<{ past: string[]; future: string[]; committed: string }>({
+    past: [],
+    future: [],
+    committed: snapshotOf(mergeWithDefaults(project.editor), project.clips ?? []),
+  });
+  const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+
   const [presetDialogOpen, setPresetDialogOpen] = useState(false);
   const [newPresetName, setNewPresetName] = useState("");
   const [savingPreset, setSavingPreset] = useState(false);
@@ -341,6 +393,291 @@ export const EditorStep = ({
     }, 120);
     return () => window.clearInterval(timer);
   }, []);
+
+  const clipsJson = clipsJsonOf(clips);
+  useEffect(() => {
+    if (clipsJson === clipsSavedJsonRef.current) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const updated = await api.updateClips(
+            project.id,
+            JSON.parse(clipsJson) as ClipUpdate[],
+          );
+          queryClient.setQueryData(["projects", project.id], updated);
+          const serverClips = updated.clips ?? [];
+          clipsSavedJsonRef.current = clipsJsonOf(serverClips);
+          setClips(serverClips);
+        } catch (error) {
+          notify(
+            error instanceof ApiError
+              ? error.message
+              : "Klip gagal disimpan. Coba lagi.",
+            "error",
+          );
+        }
+      })();
+    }, 700);
+    return () => window.clearTimeout(timer);
+    // queryClient/notify stabil dari hook pemanggil.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clipsJson, project.id]);
+
+  const acceptServerClips = (updated: Project, clearSelection = false) => {
+    const serverClips = updated.clips ?? [];
+    clipsSavedJsonRef.current = clipsJsonOf(serverClips);
+    setClips(serverClips);
+    queryClient.setQueryData(["projects", project.id], updated);
+    if (clearSelection) setSelectedClipId(null);
+  };
+
+  // Riwayat undo/redo: snapshot diambil setelah perubahan tenang 900ms.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const current = snapshotOf(editor, clips);
+      const history = historyRef.current;
+      if (current === history.committed) return;
+      history.past.push(history.committed);
+      if (history.past.length > 60) history.past.shift();
+      history.future = [];
+      history.committed = current;
+      setHistoryState({ canUndo: history.past.length > 0, canRedo: false });
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // snapshotOf memakai state saat render; deps editor/clips cukup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, clips]);
+
+  const applySnapshot = (json: string) => {
+    try {
+      const parsed = JSON.parse(json) as { e: EditorConfig; c: ClipUpdate[] };
+      setEditor(mergeWithDefaults(parsed.e));
+      setClips((current) => {
+        const byId = new Map(current.map((clip) => [clip.id, clip]));
+        const next: ProjectClip[] = [];
+        for (const update of parsed.c) {
+          const base = byId.get(update.id);
+          if (!base) return current;
+          next.push({ ...base, ...update });
+        }
+        return next;
+      });
+    } catch {
+      // Snapshot rusak diabaikan.
+    }
+  };
+
+  const undo = () => {
+    const history = historyRef.current;
+    const previous = history.past.pop();
+    if (!previous) return;
+    history.future.push(history.committed);
+    history.committed = previous;
+    applySnapshot(previous);
+    setHistoryState({
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+    });
+  };
+
+  const redo = () => {
+    const history = historyRef.current;
+    const next = history.future.pop();
+    if (!next) return;
+    history.past.push(history.committed);
+    history.committed = next;
+    applySnapshot(next);
+    setHistoryState({
+      canUndo: history.past.length > 0,
+      canRedo: history.future.length > 0,
+    });
+  };
+
+  const addClipFiles = async (files: File[], insertIndex: number) => {
+    if (uploadingClips) return;
+    setUploadingClips(true);
+    try {
+      let current = clips;
+      let afterId: string | undefined =
+        insertIndex <= 0
+          ? "__start__"
+          : current[Math.min(insertIndex, current.length) - 1]?.id;
+      for (const file of files) {
+        const knownIds = new Set(current.map((clip) => clip.id));
+        const updated = await api.uploadClip(project.id, file, afterId);
+        const next = updated.clips ?? [];
+        const added = next.find((clip) => !knownIds.has(clip.id));
+        if (added) afterId = added.id;
+        current = next;
+        acceptServerClips(updated);
+      }
+      notify(
+        files.length > 1
+          ? `${files.length} klip ditambahkan ke timeline.`
+          : "Klip ditambahkan ke timeline.",
+        "success",
+      );
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : "Klip gagal ditambahkan.",
+        "error",
+      );
+    } finally {
+      setUploadingClips(false);
+    }
+  };
+
+  const deleteClipById = async (clipId: string) => {
+    try {
+      const updated = await api.deleteClip(project.id, clipId);
+      acceptServerClips(updated, true);
+      notify("Klip dihapus dari timeline.", "success");
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : "Klip gagal dihapus.",
+        "error",
+      );
+    }
+  };
+
+  const boxesNow = layoutClips(clips);
+  const playheadBox =
+    boxesNow.find((box) => nowMs > box.startMs && nowMs < box.endMs) ?? null;
+  const splitOffsetMs = playheadBox ? nowMs - playheadBox.startMs : 0;
+  const canSplit = Boolean(
+    playheadBox &&
+      splitOffsetMs >= 1000 &&
+      playheadBox.clip.durationMs - splitOffsetMs >= 1000,
+  );
+  const splitTitle = !playheadBox
+    ? "Geser playhead ke tengah klip yang mau dipotong"
+    : !canSplit
+      ? "Playhead terlalu dekat dengan tepi klip (minimal 1 detik dari tepi)"
+      : "Potong klip di playhead (Ctrl+B)";
+
+  const splitAtPlayhead = async () => {
+    if (!playheadBox || !canSplit) return;
+    try {
+      const updated = await api.splitClip(
+        project.id,
+        playheadBox.clip.id,
+        splitOffsetMs,
+      );
+      acceptServerClips(updated);
+      notify("Klip dipotong di posisi playhead.", "success");
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : "Klip gagal dipotong.",
+        "error",
+      );
+    }
+  };
+
+  const keyHandlersRef = useRef({
+    undo,
+    redo,
+    split: splitAtPlayhead,
+    deleteSelected: () => {
+      if (selectedClipId) void deleteClipById(selectedClipId);
+    },
+  });
+  useEffect(() => {
+    keyHandlersRef.current = {
+      undo,
+      redo,
+      split: splitAtPlayhead,
+      deleteSelected: () => {
+        if (selectedClipId) void deleteClipById(selectedClipId);
+      },
+    };
+  });
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const typing =
+        Boolean(target?.isContentEditable) ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (tag === "INPUT" &&
+          !(target instanceof HTMLInputElement &&
+            ["range", "checkbox", "radio", "button", "submit", "color"].includes(
+              target.type,
+            )));
+      const handlers = keyHandlersRef.current;
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !typing &&
+        event.code === "KeyZ"
+      ) {
+        event.preventDefault();
+        if (event.shiftKey) handlers.redo();
+        else handlers.undo();
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !typing &&
+        event.code === "KeyY"
+      ) {
+        event.preventDefault();
+        handlers.redo();
+        return;
+      }
+      if (typing) return;
+      if ((event.ctrlKey || event.metaKey) && event.code === "KeyB") {
+        event.preventDefault();
+        void handlers.split();
+        return;
+      }
+      if (event.code === "Space" && tag !== "BUTTON") {
+        const player = playerRef.current;
+        if (player) {
+          event.preventDefault();
+          if (player.isPlaying()) player.pause();
+          else void player.play();
+        }
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        handlers.deleteSelected();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const updateSelectedClip = (patch: Partial<ProjectClip>) => {
+    if (!selectedClipId) return;
+    setClips((current) =>
+      clampTransitions(
+        current.map((clip) => {
+          if (clip.id !== selectedClipId) return clip;
+          const next: ProjectClip = { ...clip, ...patch };
+          if (patch.sourceInMs !== undefined) {
+            next.sourceInMs = Math.min(
+              Math.max(0, patch.sourceInMs),
+              Math.max(0, next.sourceDurationMs - 1000),
+            );
+            if (next.sourceInMs + next.durationMs > next.sourceDurationMs) {
+              next.durationMs = next.sourceDurationMs - next.sourceInMs;
+            }
+          }
+          if (patch.durationMs !== undefined) {
+            next.durationMs = Math.min(
+              Math.max(1000, patch.durationMs),
+              Math.max(1000, next.sourceDurationMs - next.sourceInMs),
+            );
+          }
+          return next;
+        }),
+      ),
+    );
+  };
 
   const update = (patch: Partial<EditorConfig>) =>
     setEditor((current) => ({ ...current, ...patch }));
@@ -580,91 +917,11 @@ export const EditorStep = ({
 
   const captionBgMode = editor.captions.background === "transparent" ? "transparent" : "dark";
 
-  const tracks = [
-    {
-      label: "VIDEO",
-      segments: [
-        {
-          left: 0,
-          width: durationMs
-            ? Math.min(100, (sourceDurationMs / durationMs) * 100)
-            : 100,
-          className: "track-video",
-          title: `Video sumber ${formatDurationShort(sourceDurationMs)}`,
-        },
-      ],
-    },
-    {
-      label: "VO",
-      segments: [{ left: 0, width: 100, className: "track-voice", title: "Voiceover" }],
-    },
-    {
-      label: "CAPTION",
-      segments: (project.captions?.cues ?? []).map((cue) => ({
-        left: durationMs ? (cue.startMs / durationMs) * 100 : 0,
-        width: durationMs ? Math.max(1.2, ((cue.endMs - cue.startMs) / durationMs) * 100) : 0,
-        className: "track-caption",
-        title: cue.text,
-      })),
-    },
-    ...(project.music
-      ? [
-          {
-            label: "MUSIK",
-            segments: [
-              { left: 0, width: 100, className: "track-music", title: project.music.filename },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: "OVERLAY",
-      segments: [
-        ...(editor.effects.intro.enabled && durationMs
-          ? [
-              {
-                left: 0,
-                width: Math.min(
-                  100,
-                  Math.max(1.2, (editor.effects.intro.durationMs / durationMs) * 100),
-                ),
-                className: "track-intro",
-                title: `Intro: ${editor.effects.intro.text || "Selamat datang"}`,
-              },
-            ]
-          : []),
-        ...(editor.effects.outro.enabled && durationMs
-          ? [
-              {
-                left: Math.max(
-                  0,
-                  100 - (editor.effects.outro.durationMs / durationMs) * 100,
-                ),
-                width: Math.min(
-                  100,
-                  Math.max(1.2, (editor.effects.outro.durationMs / durationMs) * 100),
-                ),
-                className: "track-outro",
-                title: `Outro: ${editor.effects.outro.text || editor.cta.text || "Terima kasih"}`,
-              },
-            ]
-          : []),
-        ...(editor.watermark.enabled
-          ? [{ left: 0, width: 100, className: "track-watermark", title: "Watermark" }]
-          : []),
-        ...(editor.cta.enabled && durationMs
-          ? [
-              {
-                left: Math.max(0, ((durationMs - editor.cta.showLastMs) / durationMs) * 100),
-                width: Math.min(100, (editor.cta.showLastMs / durationMs) * 100),
-                className: "track-cta",
-                title: `CTA: ${editor.cta.text}`,
-              },
-            ]
-          : []),
-      ],
-    },
-  ];
+  const selectedClip =
+    clips.find((clip) => clip.id === selectedClipId) ?? null;
+  const selectedClipIndex = selectedClip
+    ? clips.findIndex((clip) => clip.id === selectedClip.id)
+    : -1;
 
   return (
     <div className="stage editor-stage">
@@ -681,6 +938,278 @@ export const EditorStep = ({
 
       <div className="editor-layout">
         <div className="editor-inspector">
+          <div className="inspector-tabs" role="tablist" aria-label="Panel editor">
+            {(
+              [
+                ["klip", "Klip", Film],
+                ["preset", "Preset", Clapperboard],
+                ["caption", "Caption", Type],
+                ["overlay", "Overlay", Layers],
+                ["efek", "Efek", Sparkles],
+                ["audio", "Audio", Music],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={inspectorTab === id}
+                className={`inspector-tab${inspectorTab === id ? " is-on" : ""}`}
+                onClick={() => setInspectorTab(id)}
+              >
+                <Icon size={13} /> {label}
+              </button>
+            ))}
+          </div>
+
+          {inspectorTab === "klip" && (
+            <>
+              <span className="section-label">Klip</span>
+              {selectedClip ? (
+                <div className="inspector-panel">
+                  <div className="clip-detail-head">
+                    <span className="clip-num">
+                      {String(selectedClipIndex + 1).padStart(2, "0")}
+                    </span>
+                    <b title={selectedClip.filename}>{selectedClip.filename}</b>
+                    <span className="mono muted">
+                      {formatDurationShort(selectedClip.sourceDurationMs)}
+                    </span>
+                  </div>
+                  <Field label="Nama klip">
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={selectedClip.title}
+                        maxLength={120}
+                        onChange={(event) =>
+                          updateSelectedClip({ title: event.target.value })
+                        }
+                      />
+                    )}
+                  </Field>
+                  <SliderRow
+                    label="Mulai dari sumber"
+                    value={selectedClip.sourceInMs / 1000}
+                    min={0}
+                    max={Math.max(
+                      0,
+                      (selectedClip.sourceDurationMs - 1000) / 1000,
+                    )}
+                    step={0.1}
+                    display={`${(selectedClip.sourceInMs / 1000).toFixed(1).replace(".", ",")} dtk`}
+                    onChange={(value) =>
+                      updateSelectedClip({ sourceInMs: Math.round(value * 1000) })
+                    }
+                  />
+                  <SliderRow
+                    label="Durasi di timeline"
+                    value={selectedClip.durationMs / 1000}
+                    min={1}
+                    max={Math.max(
+                      1,
+                      (selectedClip.sourceDurationMs - selectedClip.sourceInMs) /
+                        1000,
+                    )}
+                    step={0.1}
+                    display={`${(selectedClip.durationMs / 1000).toFixed(1).replace(".", ",")} dtk`}
+                    onChange={(value) =>
+                      updateSelectedClip({ durationMs: Math.round(value * 1000) })
+                    }
+                  />
+                  <span className="mini-label">Gerak kamera</span>
+                  <Segmented
+                    value={selectedClip.motionPreset}
+                    ariaLabel="Gerak kamera klip"
+                    options={[
+                      { value: "inherit", label: "Ikuti global" },
+                      { value: "none", label: "Diam" },
+                      { value: "zoom-in", label: "Zoom masuk" },
+                      { value: "zoom-out", label: "Zoom keluar" },
+                      { value: "pan-left", label: "Geser kiri" },
+                      { value: "pan-right", label: "Geser kanan" },
+                    ]}
+                    onChange={(value) =>
+                      updateSelectedClip({ motionPreset: value })
+                    }
+                  />
+                  {selectedClip.motionPreset !== "inherit" &&
+                    selectedClip.motionPreset !== "none" && (
+                      <>
+                        <span className="mini-label">Kekuatan gerak</span>
+                        <Segmented
+                          value={selectedClip.motionStrength}
+                          ariaLabel="Kekuatan gerak kamera"
+                          options={[
+                            { value: "halus", label: "Halus" },
+                            { value: "sedang", label: "Sedang" },
+                            { value: "kuat", label: "Kuat" },
+                          ]}
+                          onChange={(value) =>
+                            updateSelectedClip({ motionStrength: value })
+                          }
+                        />
+                      </>
+                    )}
+                  <span className="mini-label">Efek warna</span>
+                  <Segmented
+                    value={selectedClip.effect}
+                    ariaLabel="Efek warna klip"
+                    options={[
+                      { value: "none", label: "Normal" },
+                      { value: "vivid", label: "Vivid" },
+                      { value: "warm", label: "Hangat" },
+                      { value: "cool", label: "Dingin" },
+                      { value: "mono", label: "Mono" },
+                      { value: "vignette", label: "Vignette" },
+                    ]}
+                    onChange={(value) => updateSelectedClip({ effect: value })}
+                  />
+                  {selectedClipIndex < clips.length - 1 ? (
+                    <>
+                      <span className="mini-label">
+                        Transisi ke klip {selectedClipIndex + 2}
+                      </span>
+                      <Segmented
+                        value={selectedClip.transitionToNext.type}
+                        ariaLabel="Transisi ke klip berikutnya"
+                        options={[
+                          { value: "cut", label: "Potong" },
+                          { value: "fade", label: "Pudar" },
+                          { value: "slide-left", label: "Geser kiri" },
+                          { value: "slide-up", label: "Geser bawah" },
+                          { value: "wipe-right", label: "Sapuan" },
+                          { value: "flip", label: "Balik" },
+                        ]}
+                        onChange={(value) =>
+                          updateSelectedClip({
+                            transitionToNext: {
+                              type: value,
+                              durationMs:
+                                value === "cut"
+                                  ? 0
+                                  : selectedClip.transitionToNext.durationMs >=
+                                      300
+                                    ? selectedClip.transitionToNext.durationMs
+                                    : 500,
+                            },
+                          })
+                        }
+                      />
+                      {selectedClip.transitionToNext.type !== "cut" && (
+                        <SliderRow
+                          label="Durasi transisi"
+                          value={selectedClip.transitionToNext.durationMs / 1000}
+                          min={0.3}
+                          max={2}
+                          step={0.1}
+                          display={`${(selectedClip.transitionToNext.durationMs / 1000).toFixed(1).replace(".", ",")} dtk`}
+                          onChange={(value) =>
+                            updateSelectedClip({
+                              transitionToNext: {
+                                type: selectedClip.transitionToNext.type,
+                                durationMs: Math.round(value * 1000),
+                              },
+                            })
+                          }
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <p className="hint">
+                      Klip terakhir — tidak ada transisi keluar.
+                    </p>
+                  )}
+                  <div className="music-actions">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<Scissors size={13} />}
+                      disabled={!canSplit}
+                      title={splitTitle}
+                      onClick={() => void splitAtPlayhead()}
+                    >
+                      Potong di playhead
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      icon={<Trash2 size={13} />}
+                      disabled={uploadingClips}
+                      onClick={() => void deleteClipById(selectedClip.id)}
+                    >
+                      Hapus klip
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p className="hint">
+                  Pilih klip di timeline untuk mengatur kamera, efek warna, dan
+                  transisinya.
+                </p>
+              )}
+              <span className="section-label">Daftar klip</span>
+              <div className="clip-list">
+                {clips.map((clip, index) => (
+                  <button
+                    key={clip.id}
+                    type="button"
+                    className={`clip-list-row${clip.id === selectedClipId ? " is-on" : ""}`}
+                    onClick={() => {
+                      setSelectedClipId(clip.id);
+                      const box = boxesNow[index];
+                      if (box) seekToMs(box.startMs);
+                    }}
+                  >
+                    {clip.posterUrl ? (
+                      <img src={clip.posterUrl} alt="" />
+                    ) : (
+                      <Film size={18} />
+                    )}
+                    <span className="clip-list-title">
+                      {index + 1}. {clip.title}
+                    </span>
+                    <span className="mono muted">
+                      {formatDurationShort(clip.durationMs)}
+                    </span>
+                  </button>
+                ))}
+                {clips.length === 0 && (
+                  <p className="hint">Belum ada klip di proyek ini.</p>
+                )}
+              </div>
+              <div className="music-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={13} />}
+                  disabled={uploadingClips || renderActive}
+                  onClick={() => clipInputRef.current?.click()}
+                >
+                  {uploadingClips ? "Menambahkan…" : "Tambah klip"}
+                </Button>
+              </div>
+              <input
+                ref={clipInputRef}
+                type="file"
+                accept="video/mp4,.mp4"
+                multiple
+                hidden
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length) void addClipFiles(files, clips.length);
+                  event.target.value = "";
+                }}
+              />
+              <p className="hint">
+                Kamu juga bisa menyeret file MP4 langsung ke trek Klip di
+                timeline. Urutan dan transisi diatur di sana.
+              </p>
+            </>
+          )}
+
+          {inspectorTab === "preset" && (
+            <>
           <span className="section-label">Preset komposisi</span>
           <div className="preset-grid">
             {PRESETS.map((preset) => {
@@ -836,6 +1365,11 @@ export const EditorStep = ({
             </p>
           </div>
 
+            </>
+          )}
+
+          {inspectorTab === "efek" && (
+            <>
           <span className="section-label">Efek &amp; animasi</span>
           <div className="inspector-panel">
             <span className="mini-label">Animasi caption</span>
@@ -1035,6 +1569,11 @@ export const EditorStep = ({
             </ToggleRow>
           </div>
 
+            </>
+          )}
+
+          {inspectorTab === "caption" && (
+            <>
           <span className="section-label">Caption</span>
           <div className="inspector-panel">
             <SliderRow
@@ -1153,6 +1692,11 @@ export const EditorStep = ({
             )}
           </div>
 
+            </>
+          )}
+
+          {inspectorTab === "overlay" && (
+            <>
           <span className="section-label">CTA &amp; watermark</span>
           <div className="inspector-panel">
             <ToggleRow
@@ -1383,6 +1927,11 @@ export const EditorStep = ({
             </ToggleRow>
           </div>
 
+            </>
+          )}
+
+          {inspectorTab === "audio" && (
+            <>
           <span className="section-label">Audio</span>
           <div className="inspector-panel">
             <SliderRow
@@ -1506,6 +2055,8 @@ export const EditorStep = ({
               />
             </div>
           </div>
+            </>
+          )}
 
           {saveError && (
             <div className="inline-alert" role="alert">
@@ -1546,6 +2097,19 @@ export const EditorStep = ({
                     component={AffiliateVideo}
                     inputProps={{
                       videoSrc: video.sourceUrl as string,
+                      clips:
+                        clips.length > 0
+                          ? clips.map((clip) => ({
+                              src: clip.sourceUrl as string,
+                              durationMs: clip.durationMs,
+                              sourceInMs: clip.sourceInMs,
+                              effect: clip.effect,
+                              motionPreset: clip.motionPreset,
+                              motionStrength: clip.motionStrength,
+                              hasAudio: Boolean(clip.hasAudio),
+                              transitionToNext: clip.transitionToNext,
+                            }))
+                          : null,
                       voiceSrc: voice.audioUrl as string,
                       musicSrc: project.music?.url ?? null,
                       width: dims.width,
@@ -1724,55 +2288,128 @@ export const EditorStep = ({
           )}
         </div>
 
-        <div className="editor-timeline card">
-          <div className="timeline-head">
-            <b>Timeline</b>
-            <span className="mono muted">
-              {formatClock(nowMs)} / {formatClock(durationMs)}
-            </span>
-          </div>
-          {tracks.map((track) => (
-            <div className="track-row" key={track.label}>
-              <span className="track-label mono">{track.label}</span>
-              <div
-                className="track-bar"
-                role="slider"
-                aria-label={`Loncat di trek ${track.label}`}
-                aria-valuemin={0}
-                aria-valuemax={Math.round(durationMs / 1000)}
-                aria-valuenow={Math.round(nowMs / 1000)}
-                tabIndex={0}
-                onClick={(event) => {
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const ratio = (event.clientX - rect.left) / rect.width;
-                  seekToMs(Math.min(1, Math.max(0, ratio)) * durationMs);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowRight") seekToMs(nowMs + 2000);
-                  if (event.key === "ArrowLeft") seekToMs(nowMs - 2000);
-                }}
-              >
-                {track.segments.map((segment, index) => (
-                  <span
-                    key={`${segment.title}-${index}`}
-                    className={`track-seg ${segment.className}`}
-                    style={{ left: `${segment.left}%`, width: `${segment.width}%` }}
-                    title={segment.title}
-                  />
-                ))}
-                <span
-                  className="track-playhead"
-                  style={{
-                    left: `${durationMs ? Math.min(100, (nowMs / durationMs) * 100) : 0}%`,
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-          <p className="hint">
-            Klik trek untuk melompat. Trek caption hanya penanda waktu — timing-nya
-            tetap otomatis dari Whisper.
-          </p>
+        <div
+          className="tl-resize-handle"
+          title="Seret untuk mengubah tinggi timeline. Klik dua kali untuk mengembalikan."
+          onDoubleClick={() => {
+            setTlHeight(320);
+            try {
+              localStorage.setItem("tl-height", "320");
+            } catch {
+              // Abaikan storage lokal tidak tersedia.
+            }
+          }}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            const y0 = event.clientY;
+            const h0 = tlHeight;
+            let latest = h0;
+            const el = event.currentTarget;
+            el.setPointerCapture(event.pointerId);
+            const move = (moveEvent: PointerEvent) => {
+              latest = Math.min(540, Math.max(260, h0 + (moveEvent.clientY - y0)));
+              setTlHeight(latest);
+            };
+            const up = () => {
+              el.removeEventListener("pointermove", move);
+              el.removeEventListener("pointerup", up);
+              try {
+                localStorage.setItem("tl-height", String(Math.round(latest)));
+              } catch {
+                // Abaikan storage lokal tidak tersedia.
+              }
+            };
+            el.addEventListener("pointermove", move);
+            el.addEventListener("pointerup", up);
+          }}
+        >
+          <span />
+        </div>
+        <div className="editor-timeline-new" style={{ height: tlHeight }}>
+          <Timeline
+            clips={clips}
+            durationMs={durationMs}
+            nowMs={nowMs}
+            cues={project.captions?.cues ?? null}
+            voiceUrl={voice?.audioUrl ?? null}
+            musicName={project.music?.filename ?? null}
+            selectedClipId={selectedClipId}
+            onSelectClip={(id) => {
+              setSelectedClipId(id);
+              if (id) setInspectorTab("klip");
+            }}
+            onSeek={seekToMs}
+            onClipsChange={(next) => setClips(next)}
+            onSplitAtPlayhead={() => void splitAtPlayhead()}
+            splitDisabled={!canSplit}
+            splitTitle={splitTitle}
+            onAddFiles={(files, insertIndex) =>
+              void addClipFiles(files, insertIndex)
+            }
+            busy={uploadingClips || renderActive}
+            canUndo={historyState.canUndo}
+            canRedo={historyState.canRedo}
+            onUndo={undo}
+            onRedo={redo}
+            onRefresh={() => {
+              void queryClient.invalidateQueries({
+                queryKey: ["projects", project.id],
+              });
+              void queryClient.invalidateQueries({ queryKey: ["projects"] });
+            }}
+            overlayTiming={{
+              intro: editor.effects.intro.enabled
+                ? {
+                    durationMs: editor.effects.intro.durationMs,
+                    text: editor.effects.intro.text,
+                  }
+                : null,
+              outro: editor.effects.outro.enabled
+                ? {
+                    durationMs: editor.effects.outro.durationMs,
+                    text: editor.effects.outro.text,
+                  }
+                : null,
+              ctaShowLastMs: editor.cta.enabled ? editor.cta.showLastMs : null,
+              watermark: editor.watermark.enabled,
+            }}
+            onOverlayTiming={(patch) => {
+              setEditor((current) => {
+                let next = current;
+                if (patch.introDurationMs !== undefined) {
+                  next = {
+                    ...next,
+                    effects: {
+                      ...next.effects,
+                      intro: {
+                        ...next.effects.intro,
+                        durationMs: patch.introDurationMs,
+                      },
+                    },
+                  };
+                }
+                if (patch.outroDurationMs !== undefined) {
+                  next = {
+                    ...next,
+                    effects: {
+                      ...next.effects,
+                      outro: {
+                        ...next.effects.outro,
+                        durationMs: patch.outroDurationMs,
+                      },
+                    },
+                  };
+                }
+                if (patch.ctaShowLastMs !== undefined) {
+                  next = {
+                    ...next,
+                    cta: { ...next.cta, showLastMs: patch.ctaShowLastMs },
+                  };
+                }
+                return next;
+              });
+            }}
+          />
         </div>
       </div>
 
@@ -1913,6 +2550,32 @@ export const EditorStep = ({
           <div>
             <span>Musik latar</span>
             <b>{project.music ? project.music.filename : "Tanpa musik"}</b>
+          </div>
+          <div>
+            <span>Klips &amp; transisi</span>
+            <b>
+              {clips.length === 0
+                ? "Tanpa klip"
+                : `${clips.length} klip${
+                    clips
+                      .slice(0, -1)
+                      .filter((clip) => clip.transitionToNext.type !== "cut")
+                      .map((clip) => clip.transitionToNext.type)
+                      .reduce<string[]>((acc, type) =>
+                        acc.includes(type) ? acc : [...acc, type],
+                      [])
+                      .join(", ")
+                      ? ` · transisi ${clips
+                          .slice(0, -1)
+                          .filter((clip) => clip.transitionToNext.type !== "cut")
+                          .map((clip) => clip.transitionToNext.type)
+                          .reduce<string[]>((acc, type) =>
+                            acc.includes(type) ? acc : [...acc, type],
+                          [])
+                          .join(", ")}`
+                      : " · tanpa transisi"
+                  }`}
+            </b>
           </div>
           <div>
             <span>Efek &amp; animasi</span>

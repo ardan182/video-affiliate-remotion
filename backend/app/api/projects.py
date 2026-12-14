@@ -153,6 +153,8 @@ def projects_upload_video(
 
         manifest = read_json(project_dir / "project.json")
         manifest["video"] = metadata
+        # Unggahan video tunggal menggantikan susunan klip lama.
+        manifest.pop("clips", None)
         save_manifest(project_id, manifest)
 
         return {"project": get_project(project_id), "video": metadata}

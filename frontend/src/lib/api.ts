@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  ClipUpdate,
   Health,
   Project,
   ProjectListResponse,
@@ -62,6 +63,7 @@ const uploadFile = (
   path: string,
   file: File,
   onProgress?: UploadProgress,
+  fields?: Record<string, string>,
 ): Promise<Project> =>
   new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -94,6 +96,11 @@ const uploadFile = (
     };
     const formData = new FormData();
     formData.append("file", file);
+    if (fields) {
+      for (const [key, value] of Object.entries(fields)) {
+        formData.append(key, value);
+      }
+    }
     xhr.send(formData);
   });
 
@@ -294,6 +301,43 @@ export const api = {
 
   uploadMusic: (projectId: string, file: File, onProgress?: UploadProgress) =>
     uploadFile(`/api/projects/${projectId}/music`, file, onProgress),
+
+  uploadClip: (
+    projectId: string,
+    file: File,
+    afterId?: string,
+    onProgress?: UploadProgress,
+  ) =>
+    uploadFile(
+      `/api/projects/${projectId}/clips`,
+      file,
+      onProgress,
+      afterId ? { afterId } : undefined,
+    ),
+
+  updateClips: async (projectId: string, clips: ClipUpdate[]) =>
+    (
+      await request<ProjectResponse>(
+        `/api/projects/${projectId}/clips`,
+        json("PUT", { clips }),
+      )
+    ).project,
+
+  deleteClip: async (projectId: string, clipId: string) =>
+    (
+      await request<ProjectResponse>(
+        `/api/projects/${projectId}/clips/${clipId}`,
+        { method: "DELETE" },
+      )
+    ).project,
+
+  splitClip: async (projectId: string, clipId: string, atMs: number) =>
+    (
+      await request<ProjectResponse>(
+        `/api/projects/${projectId}/clips/${clipId}/split`,
+        json("POST", { atMs: Math.round(atMs) }),
+      )
+    ).project,
 
   deleteMusic: async (projectId: string) =>
     (

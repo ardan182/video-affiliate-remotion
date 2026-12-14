@@ -116,14 +116,13 @@ try {
   await page.getByText(presetName).first().waitFor({ timeout: 20_000 });
   await page.getByText("Tersimpan otomatis").first().waitFor({ timeout: 20_000 });
 
-  // Unggah musik (file wav spike) agar trek MUSIK muncul.
+  // Unggah musik (file wav spike) agar trek Musik di timeline muncul.
+  await page.getByRole("tab", { name: /Audio/ }).click();
   await page
     .locator('input[type="file"][accept*="audio"]')
     .setInputFiles(resolve("public/spike/voice.wav"));
   await page.getByText(/Musik berhasil ditambahkan/).waitFor({ timeout: 60_000 });
-  await page.locator(".track-row").filter({ hasText: "MUSIK" }).waitFor({
-    timeout: 15_000,
-  });
+  await page.locator(".tl-music").waitFor({ timeout: 15_000 });
 
   await page.screenshot({ path: `${outDir}/e2e-editor.png`, fullPage: true });
 

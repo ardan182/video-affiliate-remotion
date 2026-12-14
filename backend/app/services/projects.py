@@ -88,6 +88,7 @@ def _default_manifest(project_id: str, name: str) -> dict[str, Any]:
             "price": "",
         },
         "video": None,
+        "clips": [],
         "script": {
             "mode": "paste",
             "text": "",
@@ -184,7 +185,30 @@ def _payload(
     payload["createdAt"] = manifest.get("createdAt") or row["created_at"]
     payload["updatedAt"] = row["updated_at"]
     payload["missing"] = missing
-    payload["video"] = _media_urls(project_id, manifest.get("video"))
+    from app.services.clips import enrich_clips, normalize_clips
+
+    clips = enrich_clips(project_id, normalize_clips(manifest))
+    payload["clips"] = clips
+    if clips:
+        first = clips[0]
+        payload["video"] = {
+            "filename": first.get("filename"),
+            "durationMs": first.get("sourceDurationMs"),
+            "width": first.get("width"),
+            "height": first.get("height"),
+            "fps": first.get("fps"),
+            "codec": first.get("codec"),
+            "audioCodec": first.get("audioCodec"),
+            "hasAudio": first.get("hasAudio"),
+            "sizeBytes": first.get("sizeBytes"),
+            "rotation": first.get("rotation"),
+            "formatName": first.get("formatName"),
+            "uploadedAt": first.get("uploadedAt"),
+            "sourceUrl": first.get("sourceUrl"),
+            "posterUrl": first.get("posterUrl"),
+        }
+    else:
+        payload["video"] = _media_urls(project_id, manifest.get("video"))
     payload["product"] = _normalize_product(manifest.get("product"))
     payload["script"] = _normalize_script(manifest.get("script"))
 

@@ -45,6 +45,65 @@ export type RenderMeta = {
   srtUrl?: string;
 };
 
+export type ClipTransitionType =
+  | "cut"
+  | "fade"
+  | "slide-left"
+  | "slide-up"
+  | "wipe-right"
+  | "flip";
+
+export type ClipEffect = "none" | "vivid" | "warm" | "cool" | "mono" | "vignette";
+
+export type ClipMotionPreset =
+  | "inherit"
+  | "none"
+  | "zoom-in"
+  | "zoom-out"
+  | "pan-left"
+  | "pan-right";
+
+export type ClipMotionStrength = "halus" | "sedang" | "kuat";
+
+export type ProjectClip = {
+  id: string;
+  title: string;
+  filename: string;
+  storedName: string;
+  posterName?: string | null;
+  durationMs: number;
+  sourceDurationMs: number;
+  sourceInMs: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  codec?: string;
+  audioCodec?: string;
+  hasAudio?: boolean;
+  sizeBytes?: number;
+  rotation?: number;
+  formatName?: string;
+  uploadedAt?: string;
+  sourceUrl?: string | null;
+  posterUrl?: string | null;
+  effect: ClipEffect;
+  motionPreset: ClipMotionPreset;
+  motionStrength: ClipMotionStrength;
+  transitionToNext: { type: ClipTransitionType; durationMs: number };
+};
+
+/** Bentuk klip yang dikirim ke PUT /clips (field yang bisa diubah). */
+export type ClipUpdate = {
+  id: string;
+  title: string;
+  sourceInMs: number;
+  durationMs: number;
+  effect: ClipEffect;
+  motionPreset: ClipMotionPreset;
+  motionStrength: ClipMotionStrength;
+  transitionToNext: { type: ClipTransitionType; durationMs: number };
+};
+
 export type ProjectVideo = {
   filename: string;
   durationMs: number;
@@ -201,6 +260,7 @@ export type Project = {
   missing: boolean;
   product: ProductInfo;
   video: ProjectVideo | null;
+  clips: ProjectClip[];
   script: ScriptState | null;
   voice: VoiceMeta | null;
   captions: ProjectCaptions | null;

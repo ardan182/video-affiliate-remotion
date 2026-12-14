@@ -109,8 +109,30 @@ def build_render_props(
             watermark["imageSrc"] = f"{media_base}{src}"
     clean_editor["watermark"] = watermark
 
+    from app.services.clips import normalize_clips
+
+    clips_out: list[dict[str, Any]] = []
+    for clip in normalize_clips(manifest):
+        transition = clip.get("transitionToNext") or {}
+        clips_out.append(
+            {
+                "src": f"{media_base}/input/{clip.get('storedName') or 'source.mp4'}",
+                "durationMs": int(clip.get("durationMs") or 0),
+                "sourceInMs": int(clip.get("sourceInMs") or 0),
+                "effect": clip.get("effect") or "none",
+                "motionPreset": clip.get("motionPreset") or "inherit",
+                "motionStrength": clip.get("motionStrength") or "sedang",
+                "hasAudio": bool(clip.get("hasAudio")),
+                "transitionToNext": {
+                    "type": transition.get("type") or "cut",
+                    "durationMs": int(transition.get("durationMs") or 0),
+                },
+            }
+        )
+
     props: dict[str, Any] = {
         "videoSrc": f"{media_base}/input/source.mp4",
+        "clips": clips_out,
         "voiceSrc": f"{media_base}/audio/voiceover.wav",
         "musicSrc": (
             f"{media_base}/audio/music/{music.get('storedName')}"
@@ -136,6 +158,7 @@ def build_render_props(
         "durationMs": voice_duration,
         "ratio": str(editor.get("ratio") or "9:16"),
         "resolution": str(editor.get("resolution") or "720p"),
+        "clipCount": len(clips_out),
     }
     return props, meta
 
