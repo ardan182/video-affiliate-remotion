@@ -10,7 +10,12 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
 import { formatClock } from "../../lib/format";
-import { useHealth, useJob, useSettings } from "../../lib/queries";
+import {
+  useHealth,
+  useHydratedJobId,
+  useJob,
+  useSettings,
+} from "../../lib/queries";
 import type { Project } from "../../lib/types";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -48,7 +53,8 @@ export const CaptionPanel = ({
     }
     return project.script?.language ?? "id";
   });
-  const [captionJobId, setCaptionJobId] = useState<string | null>(null);
+  // Pulihkan caption yang masih berjalan / terakhir gagal setelah reload.
+  const [captionJobId, setCaptionJobId] = useHydratedJobId(project.id, "whisper");
   const [startingCaption, setStartingCaption] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 

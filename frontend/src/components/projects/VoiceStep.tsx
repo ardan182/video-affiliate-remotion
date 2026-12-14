@@ -22,7 +22,13 @@ import {
   formatDate,
   formatDurationShort,
 } from "../../lib/format";
-import { useJob, useSecrets, useSettings, useVoices } from "../../lib/queries";
+import {
+  useHydratedJobId,
+  useJob,
+  useSecrets,
+  useSettings,
+  useVoices,
+} from "../../lib/queries";
 import type { Project, VoiceGeneratePayload, VoiceJob } from "../../lib/types";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -86,8 +92,13 @@ export const VoiceStep = ({
   );
   const [selectedVoice, setSelectedVoice] = useState(project.voice?.voiceName ?? "");
 
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [previewJobId, setPreviewJobId] = useState<string | null>(null);
+  // Pulihkan VO/pratinjau yang masih berjalan atau terakhir gagal setelah reload.
+  const [jobId, setJobId] = useHydratedJobId(project.id, "tts");
+  const [previewJobId, setPreviewJobId] = useHydratedJobId(
+    project.id,
+    "voice_preview",
+    true,
+  );
   const [starting, setStarting] = useState(false);
   const [startingPreview, setStartingPreview] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);

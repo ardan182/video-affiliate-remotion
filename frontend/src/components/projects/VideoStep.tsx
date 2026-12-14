@@ -15,6 +15,7 @@ import {
   orientationLabel,
   ratioLabel,
 } from "../../lib/format";
+import { useProjectJobs } from "../../lib/queries";
 import type { Project } from "../../lib/types";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -37,6 +38,11 @@ export const VideoStep = ({
 
   const video = project.video;
   const uploading = progress !== null;
+  const jobsQuery = useProjectJobs(project.id);
+  const jobActive = (jobsQuery.data ?? []).some(
+    (job) => job.status === "running" || job.status === "queued",
+  );
+  const replaceBlocked = uploading || jobActive;
 
   const upload = async (file: File) => {
     const isMp4 =
@@ -65,7 +71,7 @@ export const VideoStep = ({
   };
 
   const openPicker = () => {
-    if (!uploading) inputRef.current?.click();
+    if (!replaceBlocked) inputRef.current?.click();
   };
 
   return (
@@ -97,7 +103,7 @@ export const VideoStep = ({
           className={`drop-zone ${dragging ? "is-dragging" : ""} ${uploading ? "is-busy" : ""}`.trim()}
           onDragOver={(event) => {
             event.preventDefault();
-            if (!uploading) setDragging(true);
+            if (!replaceBlocked) setDragging(true);
           }}
           onDragLeave={(event) => {
             event.preventDefault();
@@ -106,6 +112,7 @@ export const VideoStep = ({
           onDrop={(event) => {
             event.preventDefault();
             setDragging(false);
+            if (replaceBlocked) return;
             const file = event.dataTransfer.files?.[0];
             if (file) void upload(file);
           }}
@@ -123,7 +130,7 @@ export const VideoStep = ({
             <Button
               variant="primary"
               onClick={openPicker}
-              disabled={uploading}
+              disabled={replaceBlocked}
               loading={uploading}
             >
               {uploading ? "Mengunggah…" : "Pilih video"}
@@ -164,7 +171,7 @@ export const VideoStep = ({
             variant="quiet"
             size="sm"
             onClick={openPicker}
-            disabled={uploading}
+            disabled={replaceBlocked}
           >
             Ganti
           </Button>
@@ -175,6 +182,13 @@ export const VideoStep = ({
         <div className="inline-alert" role="alert">
           <AlertCircle size={15} />
           <span>{error}</span>
+        </div>
+      )}
+
+      {jobActive && (
+        <div className="callout" role="status">
+          Ada proses yang sedang berjalan untuk proyek ini. Ganti video
+          dinonaktifkan sampai prosesnya selesai atau dibatalkan.
         </div>
       )}
 

@@ -2,7 +2,7 @@
 
 Dokumen ini mencatat status nyata pengerjaan. Diperbarui setiap milestone.
 
-Terakhir diperbarui: 14 Desember 2026
+Terakhir diperbarui: 15 Desember 2026
 
 ## Status ringkas
 
@@ -15,7 +15,7 @@ Terakhir diperbarui: 14 Desember 2026
 | M4 — Whisper & caption | Selesai |
 | M5 — Editor & preset | Selesai |
 | M6 — Render & ekspor | Selesai |
-| M7 — Stabilisasi | Belum |
+| M7 — Stabilisasi | Selesai |
 
 ## M0 — Fondasi & technical spike
 
@@ -167,6 +167,25 @@ Terakhir diperbarui: 14 Desember 2026
 - Uji browser: alur penuh sampai dialog “Periksa sebelum render” → Mulai render → kartu hasil dengan pemutar video render + Unduh MP4/SRT. **Lolos.**
 - E2E M1–M5 dijalankan ulang: **tetap lolos**. Lint & build bersih.
 - Catatan teknis: renderer Remotion menolak `file://` dan hanya mengunduh http/https — karena itu worker menyalakan server berkas lokal sementara per job. File temporer (props/output) selalu dibersihkan, termasuk saat batal/gagal.
+
+## M7 — Stabilisasi
+
+- [x] **Hidrasi job setelah reload**: frontend memulihkan job terakhir per jenis dari daftar job proyek — diteruskan bila masih berjalan/queued, atau berstatus gagal/dibatalkan agar bisa dicoba lagi (render yang sudah sukses tidak dihidrasi ulang karena hasilnya sudah ada di data proyek). Berlaku untuk render (Editor), TTS, pratinjau VO, dan caption.
+- [x] **Pemulihan job basi**: PID proses worker render disimpan di kolom `worker_pid` (termasuk di payload job sebagai `workerPid`). Saat backend start, `fail_stale_jobs()` membunuh sisa PID render yang tertinggal — hanya bila citra proses terverifikasi node/chrome lewat `tasklist`. File temporer render yatim (`.render-*`, `.props-*`) dibersihkan saat startup.
+- [x] **Penjaga konflik satu job berat**: ganti video sumber, pindah folder, dan hapus proyek ditolak selama ada job aktif; hapus folder proyek memakai retry (5× dengan jeda) untuk kunci file sesaat khas Windows, dengan pesan yang jelas bila folder masih terkunci proses lain.
+- [x] **Preflight ruang disk render**: backend memperkirakan kebutuhan ruang render dan membandingkannya dengan ruang bebas; endpoint `GET /api/projects/{id}/render/preflight`. Dialog “Periksa sebelum render” menampilkan ruang tersisa dan kebutuhan, tombol “Mulai render” nonaktif bila ruang tidak cukup. Pemeriksaan yang sama ditegakkan backend saat render dimulai.
+- [x] **Publikasi render aman**: hasil render menerbitkan ulang manifest terbaru dari disk lalu hanya menambahkan entri render (caption SRT tetap memakai snapshot editor saat render dimulai), sehingga perubahan lain tidak tertimpa.
+- [x] **Benchmark penuh 3 menit** (video 179 dtk, VO 178 dtk, preset clean-bold, 9:16, CPU saja, concurrency 2):
+
+### Hasil uji M7
+
+- Whisper **Small** pada audio 178 dtk: **97 dtk** (dinding 98,3 dtk) → 288 kata, 58 cue.
+- Render 3 menit **720p** (720×1280, 178.048 ms): **775 dtk (±12 mnt 55 dtk)**, berkas 92.699.438 byte (±92,7 MB), SRT ikut terbit.
+- Render 3 menit **1080p** (1080×1920, 178.048 ms): **830 dtk (±13 mnt 50 dtk)**, berkas 124.910.629 byte (±124,9 MB), SRT ikut terbit.
+- `pytest`: **47 tes lolos** (39 lama + 8 baru di `test_stability_m7.py`: hidrasi/daftar job, PID & job basi, penjaga konflik, preflight disk, publikasi manifest segar, retry hapus).
+- Uji browser baru `e2e-m7`: alur penuh → dialog render menampilkan ruang disk tersisa (preflight) → mulai render → **halaman dimuat ulang di tengah render**, panel progres pulih dari daftar job → render selesai, MP4 720×1280 + SRT. **Lolos.**
+- E2E M1–M6 dijalankan ulang: **tetap lolos**. Lint bersih (hanya warning lama), build bersih.
+- Catatan: launcher satu klik **ditunda** (belum dikerjakan). Gemini/Cloud TTS dengan kunci asli tetap belum teruji; Edge dan import audio sudah terbukti. Cleanup skrip E2E kini me-retry penghapusan proyek uji karena folder bisa masih terkunci sesaat setelah browser/render tutup.
 
 ## Keputusan yang sudah dikunci
 

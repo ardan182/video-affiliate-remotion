@@ -6,6 +6,7 @@ import type {
   CustomPreset,
   EditorConfig,
   ProjectResponse,
+  RenderPreflight,
   ScriptWorkspacePayload,
   SecretStatus,
   SettingsResponse,
@@ -181,6 +182,16 @@ export const api = {
 
   getJob: async (jobId: string) =>
     (await request<{ job: VoiceJob }>(`/api/jobs/${jobId}`)).job,
+
+  listProjectJobs: async (projectId: string) =>
+    (await request<{ jobs: VoiceJob[] }>(`/api/projects/${projectId}/jobs`)).jobs,
+
+  getRenderPreflight: async (projectId: string, ratio: string, resolution: string) =>
+    (
+      await request<{ preflight: RenderPreflight }>(
+        `/api/projects/${projectId}/render/preflight?ratio=${encodeURIComponent(ratio)}&resolution=${encodeURIComponent(resolution)}`,
+      )
+    ).preflight,
 
   cancelJob: async (jobId: string) =>
     (await request<{ job: VoiceJob }>(`/api/jobs/${jobId}/cancel`, { method: "POST" })).job,

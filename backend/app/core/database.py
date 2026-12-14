@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     payload_json TEXT,
     output_json TEXT,
     cancel_requested INTEGER NOT NULL DEFAULT 0,
+    worker_pid INTEGER,
     created_at TEXT NOT NULL,
     started_at TEXT,
     finished_at TEXT
@@ -96,3 +97,10 @@ def connect() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with connect() as connection:
         connection.executescript(SCHEMA)
+        # Migrasi DB lama (sebelum M7): kolom PID proses render.
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        if "worker_pid" not in columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN worker_pid INTEGER")

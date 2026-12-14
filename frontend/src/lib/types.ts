@@ -145,6 +145,7 @@ export type VoiceJob = {
   payload: Record<string, unknown> | null;
   output: Record<string, unknown> | null;
   cancelRequested: boolean;
+  workerPid?: number | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -238,3 +239,16 @@ export type ProjectResponse = { project: Project };
 export type SettingsResponse = { settings: AppSettings };
 
 export type UploadProgress = (percent: number) => void;
+
+export type RenderPreflight = {
+  freeBytes: number;
+  requiredBytes: number;
+  estimatedBytes: number;
+  marginBytes: number;
+  ok: boolean;
+  width: number;
+  height: number;
+  durationMs: number;
+  ratio: string;
+  resolution: string;
+};

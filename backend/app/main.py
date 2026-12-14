@@ -17,7 +17,7 @@ from app.services.ffprobe import MediaValidationError
 from app.services.captions import CaptionError
 from app.services.jobs import JobError, fail_stale_jobs
 from app.services.projects import ProjectError
-from app.services.renders import RenderError
+from app.services.renders import RenderError, cleanup_orphaned_render_temps
 from app.services.tts import TtsError
 
 
@@ -25,6 +25,10 @@ from app.services.tts import TtsError
 async def lifespan(_: FastAPI):
     init_db()
     fail_stale_jobs()
+    try:
+        cleanup_orphaned_render_temps()
+    except Exception:
+        pass
     get_projects_root()
     yield
 

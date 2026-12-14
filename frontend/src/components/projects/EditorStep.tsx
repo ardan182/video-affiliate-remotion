@@ -23,7 +23,12 @@ import {
   formatDate,
   formatDurationShort,
 } from "../../lib/format";
-import { useCustomPresets, useJob } from "../../lib/queries";
+import {
+  useCustomPresets,
+  useHydratedJobId,
+  useJob,
+  useRenderPreflight,
+} from "../../lib/queries";
 import type { EditorConfig, Project } from "../../lib/types";
 import { AffiliateVideo } from "../../remotion/AffiliateVideo";
 import {
@@ -202,7 +207,8 @@ export const EditorStep = ({
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [busyUpload, setBusyUpload] = useState<string | null>(null);
   const [renderDialogOpen, setRenderDialogOpen] = useState(false);
-  const [renderJobId, setRenderJobId] = useState<string | null>(null);
+  // Pulihkan render yang masih berjalan / terakhir gagal setelah reload.
+  const [renderJobId, setRenderJobId] = useHydratedJobId(project.id, "render");
   const [startingRender, setStartingRender] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -210,6 +216,13 @@ export const EditorStep = ({
   const renderJob = renderJobQuery.data;
   const renderActive =
     renderJob?.status === "running" || renderJob?.status === "queued";
+  const preflightQuery = useRenderPreflight(
+    project.id,
+    editor.ratio,
+    editor.resolution,
+    renderDialogOpen,
+  );
+  const preflight = preflightQuery.data;
   const notifiedRenderRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -1610,6 +1623,7 @@ export const EditorStep = ({
             <Button
               variant="primary"
               loading={startingRender}
+              disabled={Boolean(preflight && !preflight.ok)}
               icon={<Play size={14} />}
               onClick={() => void startRenderFlow()}
             >
@@ -1658,7 +1672,26 @@ export const EditorStep = ({
             <span>Musik latar</span>
             <b>{project.music ? project.music.filename : "Tanpa musik"}</b>
           </div>
+          <div>
+            <span>Ruang disk drive proyek</span>
+            <b>
+              {preflightQuery.isLoading
+                ? "Memeriksa…"
+                : preflight
+                  ? `${formatBytes(preflight.freeBytes)} tersisa · perlu ±${formatBytes(preflight.requiredBytes)}`
+                  : "Tidak terbaca"}
+            </b>
+          </div>
         </div>
+        {preflight && !preflight.ok && (
+          <div className="inline-alert" role="alert">
+            <AlertCircle size={15} />
+            <span>
+              Ruang disk tidak cukup untuk render ini. Kosongkan ruang di drive
+              folder proyek, lalu buka lagi dialog ini.
+            </span>
+          </div>
+        )}
         <p className="modal-note">
           Hasil disimpan di folder `renders` proyek ini. Render ulang sesudahnya
           memakai VO dan caption yang sama bila hanya tampilan yang berubah.

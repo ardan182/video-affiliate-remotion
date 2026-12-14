@@ -50,6 +50,7 @@ node scripts\e2e-m3.mjs
 node scripts\e2e-m4.mjs
 node scripts\e2e-m5.mjs
 node scripts\e2e-m6.mjs
+node scripts\e2e-m7.mjs
 ```
 
 API key Gemini/Google Cloud diisi dari halaman Pengaturan dan disimpan di keyring Windows (fallback file privat `backend\data\secrets.json`); key tidak pernah dikirim ke frontend, log, atau folder proyek.

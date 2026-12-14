@@ -26,6 +26,12 @@ CREATE_NO_WINDOW = 0x08000000
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 FRAME_PATTERN = re.compile(r"Rendered\s+(\d+)\s*/\s*(\d+)", re.IGNORECASE)
 
+# Perkiraan kebutuhan ruang render: bitrate video tipikal per resolusi,
+# dikali faktor keamanan, ditambah cadangan untuk bundel/cache sementara.
+_RENDER_MBPS = {"720p": 10, "1080p": 18}
+_SAFETY_FACTOR = 1.5
+_DISK_MARGIN_BYTES = 500 * 1024 * 1024
+
 
 class RenderError(ValueError):
     pass
@@ -146,6 +152,78 @@ def _summarize_output(lines: deque[str]) -> str:
     return "\n".join(chosen)[-600:]
 
 
+def _free_bytes(path: Path) -> int:
+    return int(shutil.disk_usage(path).free)
+
+
+def estimate_render_bytes(meta: dict[str, Any]) -> int:
+    duration_s = max(1, int(meta.get("durationMs") or 0) / 1000)
+    mbps = _RENDER_MBPS.get(str(meta.get("resolution") or "720p"), 10)
+    estimated = duration_s * mbps * 1_000_000 / 8 * _SAFETY_FACTOR
+    return int(estimated) + _DISK_MARGIN_BYTES
+
+
+def render_disk_preflight(
+    project_dir: Path, meta: dict[str, Any]
+) -> dict[str, Any]:
+    required = estimate_render_bytes(meta)
+    free = _free_bytes(project_dir)
+    return {
+        "freeBytes": free,
+        "requiredBytes": required,
+        "estimatedBytes": required - _DISK_MARGIN_BYTES,
+        "marginBytes": _DISK_MARGIN_BYTES,
+        "ok": free >= required,
+        "width": int(meta.get("width") or 0),
+        "height": int(meta.get("height") or 0),
+        "durationMs": int(meta.get("durationMs") or 0),
+        "ratio": str(meta.get("ratio") or "9:16"),
+        "resolution": str(meta.get("resolution") or "720p"),
+    }
+
+
+def _format_mb(value: int) -> str:
+    mb = value / (1024 * 1024)
+    return f"{mb:,.0f} MB".replace(",", ".")
+
+
+def ensure_render_disk_space(project_dir: Path, meta: dict[str, Any]) -> dict[str, Any]:
+    preflight = render_disk_preflight(project_dir, meta)
+    if not preflight["ok"]:
+        raise RenderError(
+            "Ruang disk tidak cukup untuk render. "
+            f"Tersisa {_format_mb(preflight['freeBytes'])}, perkiraan kebutuhan "
+            f"{_format_mb(preflight['requiredBytes'])}. "
+            "Kosongkan ruang di drive folder proyek ini, lalu coba lagi."
+        )
+    return preflight
+
+
+def cleanup_orphaned_render_temps(
+    project_dirs: list[Path] | None = None,
+) -> int:
+    """Hapus .render-*.mp4 / .props-*.json yatim (backend mati mendadak)."""
+    if project_dirs is None:
+        from app.core.database import connect
+
+        with connect() as connection:
+            rows = connection.execute("SELECT path FROM projects").fetchall()
+        project_dirs = [Path(str(row["path"])) for row in rows]
+    removed = 0
+    for project_dir in project_dirs:
+        renders_dir = project_dir / "renders"
+        if not renders_dir.is_dir():
+            continue
+        for pattern in (".render-*.mp4", ".props-*.json"):
+            for orphan in renders_dir.glob(pattern):
+                try:
+                    orphan.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    continue
+    return removed
+
+
 def _publish_render(
     project_id: str,
     job_id: str,
@@ -153,6 +231,7 @@ def _publish_render(
     temporary_output: Path,
     meta: dict[str, Any],
     config_hash: str,
+    editor_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     project_dir = get_project_dir(project_id)
     renders_dir = project_dir / "renders"
@@ -190,15 +269,28 @@ def _publish_render(
         "durationMs": int(probe["durationMs"]),
         "sizeBytes": int(probe["sizeBytes"]),
         "configHash": config_hash,
-        "presetId": str((manifest.get("editor") or {}).get("presetId") or ""),
+        "presetId": str(
+            ((editor_snapshot or manifest.get("editor") or {}).get("presetId") or "")
+        ),
         "createdAt": created_at,
     }
-    renders_list = manifest.get("renders")
+    # Baca ulang manifest segar: pengguna bisa saja mengedit editor/caption
+    # selama render berjalan — perubahan itu tidak boleh tertimpa snapshot lama.
+    # SRT di atas tetap dari caption snapshot yang dipakai render ini.
+    try:
+        fresh_manifest = read_json(project_dir / "project.json")
+    except Exception:
+        fresh_manifest = manifest
+    renders_list = fresh_manifest.get("renders")
     if not isinstance(renders_list, list):
         renders_list = []
-    renders_list.append(entry)
-    manifest["renders"] = renders_list
-    save_manifest(project_id, manifest)
+    if not any(
+        isinstance(item, dict) and item.get("id") == render_id
+        for item in renders_list
+    ):
+        renders_list.append(entry)
+    fresh_manifest["renders"] = renders_list
+    save_manifest(project_id, fresh_manifest)
 
     from app.core.database import connect
 
@@ -266,6 +358,7 @@ def render_worker(project_id: str, editor_override: dict[str, Any] | None):
         temporary_output: Path | None = None
         try:
             props, meta = build_render_props(project_id, manifest, editor, media_base)
+            ensure_render_disk_space(project_dir, meta)
             config_hash = hashlib.sha256(
                 json.dumps(props, sort_keys=True, ensure_ascii=False).encode("utf-8")
             ).hexdigest()[:16]
@@ -316,6 +409,9 @@ def render_worker(project_id: str, editor_override: dict[str, Any] | None):
                 env=env,
                 creationflags=CREATE_NO_WINDOW,
             )
+            # Simpan PID agar startup berikutnya bisa mematikan proses sisa
+            # bila backend ditutup mendadak di tengah render.
+            job_service.set_worker_pid(job_id, process.pid)
             tail: deque[str] = deque(maxlen=40)
             try:
                 assert process.stdout is not None
@@ -353,6 +449,7 @@ def render_worker(project_id: str, editor_override: dict[str, Any] | None):
             finally:
                 if process.poll() is None:
                     _terminate_tree(process)
+                job_service.set_worker_pid(job_id, None)
 
             job_service.check_cancelled(job_id)
 
@@ -383,9 +480,16 @@ def render_worker(project_id: str, editor_override: dict[str, Any] | None):
                     f"{meta['width']}×{meta['height']}."
                 )
 
-            manifest["editor"] = editor
+            # Jangan tulis snapshot editor ke manifest: _publish_render membaca
+            # ulang manifest segar agar editan selama render tidak hilang.
             return _publish_render(
-                project_id, job_id, manifest, temporary_output, meta, config_hash
+                project_id,
+                job_id,
+                manifest,
+                temporary_output,
+                meta,
+                config_hash,
+                editor_snapshot=editor,
             )
         finally:
             server.shutdown()
@@ -400,7 +504,40 @@ def render_worker(project_id: str, editor_override: dict[str, Any] | None):
     return worker
 
 
-def validate_render_prerequisites(project_id: str) -> None:
+def render_meta_for(
+    project_id: str,
+    editor_override: dict[str, Any] | None = None,
+    ratio: str | None = None,
+    resolution: str | None = None,
+) -> dict[str, Any]:
+    """Meta output untuk preflight (tanpa memulai render)."""
+    project_dir = get_project_dir(project_id)
+    manifest = read_json(project_dir / "project.json")
+    editor = dict(editor_override or manifest.get("editor") or {})
+    if ratio:
+        editor["ratio"] = ratio
+    if resolution:
+        editor["resolution"] = resolution
+    width, height = _output_dims(editor)
+    voice = manifest.get("voice") or {}
+    captions = manifest.get("captions") or {}
+    duration_ms = int(
+        (voice.get("durationMs") if isinstance(voice, dict) else 0)
+        or (captions.get("durationMs") if isinstance(captions, dict) else 0)
+        or 0
+    )
+    return {
+        "width": width,
+        "height": height,
+        "durationMs": duration_ms,
+        "ratio": str(editor.get("ratio") or "9:16"),
+        "resolution": str(editor.get("resolution") or "720p"),
+    }
+
+
+def validate_render_prerequisites(
+    project_id: str, editor_override: dict[str, Any] | None = None
+) -> None:
     project_dir = get_project_dir(project_id)
     manifest = read_json(project_dir / "project.json")
     if not manifest.get("video"):
@@ -413,3 +550,5 @@ def validate_render_prerequisites(project_id: str) -> None:
     captions = manifest.get("captions") or {}
     if not isinstance(captions, dict) or not captions.get("words"):
         raise ProjectError("Caption belum dibuat. Buat caption dulu di tahap 3.")
+    meta = render_meta_for(project_id, editor_override)
+    ensure_render_disk_space(project_dir, meta)

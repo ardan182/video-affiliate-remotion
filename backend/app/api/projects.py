@@ -16,6 +16,7 @@ from app.schemas import (
     UpdateProjectRequest,
     UpdateScriptWorkspaceRequest,
 )
+from app.services import jobs as job_service
 from app.services.ffprobe import MediaValidationError, extract_poster, probe_video
 from app.services.projects import (
     create_project,
@@ -102,6 +103,7 @@ def projects_upload_video(
     if extension != ".mp4":
         raise HTTPException(status_code=400, detail="File harus berformat MP4.")
 
+    job_service.require_no_active_job(project_id, "Mengganti video")
     project_dir = get_project_dir(project_id)
     input_dir = project_dir / "input"
     input_dir.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from app.core.security import (
     unique_folder_name,
 )
 from app.core.settings_store import get_projects_root
+from app.services.jobs import require_no_active_job
 
 PROJECT_SUBDIRS = (
     "input",
@@ -30,6 +32,40 @@ PROJECT_SUBDIRS = (
 
 class ProjectError(ValueError):
     pass
+
+
+DELETE_RETRY_ATTEMPTS = 5
+DELETE_RETRY_DELAY_SECONDS = 0.4
+
+
+def _rmtree_with_retry(project_dir: Path) -> None:
+    """Hapus folder dengan retry singkat.
+
+    Di Windows file bisa sesaat terkunci (pemutar media browser, antivirus,
+    proses render yang baru selesai) sehingga percobaan pertama gagal dengan
+    PermissionError padahal beberapa saat kemudian berhasil.
+    """
+    last_error: OSError | None = None
+    for attempt in range(DELETE_RETRY_ATTEMPTS):
+        try:
+            shutil.rmtree(project_dir)
+            return
+        except PermissionError as error:
+            last_error = error
+        except OSError as error:
+            # File yang sudah terhapus sebagian pada percobaan sebelumnya
+            # tetap layak dicoba lagi; error lain dilempar apa adanya.
+            if not project_dir.exists():
+                return
+            last_error = error
+        if attempt < DELETE_RETRY_ATTEMPTS - 1:
+            time.sleep(DELETE_RETRY_DELAY_SECONDS * (attempt + 1))
+    if project_dir.exists():
+        raise ProjectError(
+            "Folder proyek masih terkunci oleh proses lain (misalnya pemutar "
+            "video di browser). Tutup tab yang memutar media proyek ini, lalu "
+            "coba hapus lagi."
+        ) from last_error
 
 
 def _manifest_path(project_dir: Path) -> Path:
@@ -521,6 +557,7 @@ def save_manifest(project_id: str, manifest: dict[str, Any]) -> None:
 
 
 def move_project(project_id: str, root_path: str) -> dict[str, Any]:
+    require_no_active_job(project_id, "Memindahkan proyek")
     row = _row(project_id)
     source = Path(str(row["path"]))
     ensure_project_dir(source)
@@ -554,6 +591,7 @@ def move_project(project_id: str, root_path: str) -> dict[str, Any]:
 
 
 def delete_project(project_id: str, delete_files: bool = True) -> dict[str, Any]:
+    require_no_active_job(project_id, "Menghapus proyek")
     row = _row(project_id)
     project_dir = Path(str(row["path"]))
 
@@ -565,7 +603,7 @@ def delete_project(project_id: str, delete_files: bool = True) -> dict[str, Any]
             manifest = read_json(manifest_file)
             if str(manifest.get("id")) != project_id:
                 raise ProjectError("Manifest proyek tidak cocok. Penghapusan dibatalkan.")
-        shutil.rmtree(project_dir)
+        _rmtree_with_retry(project_dir)
 
     with connect() as connection:
         connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))

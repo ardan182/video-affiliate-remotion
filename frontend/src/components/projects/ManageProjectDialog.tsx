@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, LoaderCircle, Trash2, TriangleAlert } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
-import { useProjectActions } from "../../lib/queries";
+import { useProjectActions, useProjectJobs } from "../../lib/queries";
 import type { Project } from "../../lib/types";
 import { Button } from "../ui/Button";
 import { Field, Input } from "../ui/Field";
@@ -40,6 +40,11 @@ export const ManageProjectDialog = ({
   }, [open, project.id, project.name]);
 
   const busy = rename.isPending || move.isPending;
+  const jobsQuery = useProjectJobs(project.id);
+  const jobActive = (jobsQuery.data ?? []).some(
+    (job) => job.status === "running" || job.status === "queued",
+  );
+  const moving = folder.trim() !== "" && folder.trim() !== project.folderPath;
 
   const close = () => {
     if (busy) return;
@@ -116,7 +121,12 @@ export const ManageProjectDialog = ({
             <Button variant="quiet" onClick={close} disabled={busy}>
               Batal
             </Button>
-            <Button variant="primary" onClick={save} loading={busy}>
+            <Button
+              variant="primary"
+              onClick={save}
+              loading={busy}
+              disabled={jobActive && moving}
+            >
               Simpan perubahan
             </Button>
           </>
@@ -143,13 +153,14 @@ export const ManageProjectDialog = ({
               <Input
                 id={id}
                 value={folder}
+                disabled={jobActive}
                 placeholder="Biarkan kosong untuk tetap di lokasi sekarang"
                 onChange={(event) => setFolder(event.target.value)}
               />
               <Button
                 variant="secondary"
                 onClick={pickFolder}
-                disabled={picking}
+                disabled={picking || jobActive}
                 icon={
                   picking ? (
                     <LoaderCircle size={14} className="spin" />
@@ -163,6 +174,13 @@ export const ManageProjectDialog = ({
             </div>
           )}
         </Field>
+
+        {jobActive && (
+          <div className="callout" role="status">
+            Ada proses yang sedang berjalan untuk proyek ini. Pindah folder dan
+            hapus dinonaktifkan sampai prosesnya selesai atau dibatalkan.
+          </div>
+        )}
 
         {error && (
           <div className="inline-alert" role="alert">
@@ -183,7 +201,7 @@ export const ManageProjectDialog = ({
             size="sm"
             icon={<Trash2 size={14} />}
             onClick={() => setConfirmingDelete(true)}
-            disabled={busy}
+            disabled={busy || jobActive}
           >
             Hapus
           </Button>
