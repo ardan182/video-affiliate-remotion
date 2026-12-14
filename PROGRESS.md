@@ -16,6 +16,7 @@ Terakhir diperbarui: 15 Desember 2026
 | M5 — Editor & preset | Selesai |
 | M6 — Render & ekspor | Selesai |
 | M7 — Stabilisasi | Selesai |
+| M8 — Efek & transisi Remotion | Selesai |
 
 ## M0 — Fondasi & technical spike
 
@@ -185,7 +186,22 @@ Terakhir diperbarui: 15 Desember 2026
 - `pytest`: **47 tes lolos** (39 lama + 8 baru di `test_stability_m7.py`: hidrasi/daftar job, PID & job basi, penjaga konflik, preflight disk, publikasi manifest segar, retry hapus).
 - Uji browser baru `e2e-m7`: alur penuh → dialog render menampilkan ruang disk tersisa (preflight) → mulai render → **halaman dimuat ulang di tengah render**, panel progres pulih dari daftar job → render selesai, MP4 720×1280 + SRT. **Lolos.**
 - E2E M1–M6 dijalankan ulang: **tetap lolos**. Lint bersih (hanya warning lama), build bersih.
-- Catatan: launcher satu klik **ditunda** (belum dikerjakan). Gemini/Cloud TTS dengan kunci asli tetap belum teruji; Edge dan import audio sudah terbukti. Cleanup skrip E2E kini me-retry penghapusan proyek uji karena folder bisa masih terkunci sesaat setelah browser/render tutup.
+- Catatan: launcher satu klik **ditunda** (belum dikerjakan). Google Cloud TTS dengan kunci asli tetap belum teruji; Edge dan import audio sudah terbukti. Cleanup skrip E2E kini me-retry penghapusan proyek uji karena folder bisa masih terkunci sesaat setelah browser/render tutup.
+- Pembaruan 15 Desember 2026 — **Gemini TTS terverifikasi nyata**: SDK google-genai 3.x memakai API `v1` secara default, padahal model TTS hanya tersedia di `v1beta` (di `v1` API menolak `speechConfig` dengan 400 dan daftar model tidak memuat model TTS). Sintesis dan tes koneksi Gemini kini memakai `api_version="v1beta"`; VO nyata (suara Kore, model flash) menghasilkan audio valid 7,37 dtk dan tes koneksi menampilkan 70 model termasuk model TTS. Ditambah 2 tes regresi — total **49 tes lolos**.
+
+## M8 — Efek & transisi Remotion
+
+- [x] **Animasi elemen (Fase 1)** berbasis `spring`/`interpolate` Remotion: animasi caption tanpa/pop/slide naik/ketik (per kata)/karaoke bounce, animasi CTA tanpa/pop/slide naik (+ denyut halus), fade-in watermark, dan gerakan kamera diam/zoom masuk/zoom keluar/geser kiri/geser kanan — semua dikendalikan slider intensitas efek.
+- [x] **Kartu intro/outro (Fase 2)** sebagai overlay di atas footage memakai `TransitionSeries` + `springTiming` dari `@remotion/transitions` dengan presentasi fade, slide kiri, slide bawah, wipe kanan, dan flip. Teks, durasi (800–5000 ms), dan transisi dapat diatur; durasi kartu dibatasi sepertiga durasi total dan **tidak mengubah durasi VO/caption**.
+- [x] Kontrol baru di tab Editor bagian “Efek & animasi”; segmen intro/outro tampil di trek OVERLAY timeline; ringkasan efek muncul di dialog “Periksa sebelum render”. Tiap preset sistem membawa default efek sendiri (Clean Bold: pop; Karaoke Highlight: karaoke bounce; Neon Promo: zoom-in + intro/outro aktif; Minimal Product: slide-up lembut) dan efek ikut tersimpan di preset kustom.
+- [x] Konfigurasi lama tanpa field efek tetap valid (backend dan frontend mengisi default).
+- [x] **Backlog Fase 3 dicatat di PRD** bagian 7.5: progress bar/underline/badge (`@remotion/shapes` + `@remotion/paths`), stiker Lottie (`@remotion/lottie`), camera shake (`@remotion/noise`), motion blur transisi (`@remotion/motion-blur`), dan presentasi transisi lanjutan.
+
+### Hasil uji M8
+
+- Smoke render jalur aplikasi dengan semua efek aktif (karaoke bounce + zoom-in + intro slide-left + outro flip): **sukses**, MP4 720×1280, durasi 8.704 ms tetap mengikuti VO 8.712 ms. Frame intro card, caption karaoke, CTA slide-up, dan outro card terverifikasi visual.
+- `pytest`: **52 tes lolos** (49 lama + 3 baru: default efek untuk config lama, round-trip efek termasuk intro/outro, penolakan nilai efek tidak valid).
+- E2E M1–M7 dijalankan ulang: **tetap lolos**. Lint bersih (hanya warning lama), build bersih.
 
 ## Keputusan yang sudah dikunci
 

@@ -17,6 +17,11 @@ GEMINI_MODELS = {
     "gemini-pro": "gemini-2.5-pro-preview-tts",
 }
 
+# SDK google-genai 3.x memakai API v1 sebagai default, tetapi model TTS hanya
+# tersedia di v1beta (di v1, speechConfig ditolak dengan 400 INVALID_ARGUMENT).
+# Semua Client Gemini wajib memakai versi ini.
+GEMINI_API_VERSION = "v1beta"
+
 GEMINI_VOICES: list[dict[str, Any]] = [
     {"id": "Kore", "name": "Kore", "description": "Tegas & jernih"},
     {"id": "Puck", "name": "Puck", "description": "Ceria & ringan"},
@@ -164,7 +169,7 @@ def _synthesize_gemini_chunk(
     instruction = STYLE_INSTRUCTIONS.get(style, STYLE_INSTRUCTIONS["santai"])
     client = genai.Client(
         api_key=api_key,
-        http_options=types.HttpOptions(timeout=180_000),
+        http_options=types.HttpOptions(api_version=GEMINI_API_VERSION, timeout=180_000),
     )
     try:
         response = client.models.generate_content(
@@ -453,8 +458,12 @@ def test_provider_connection(provider: str) -> dict[str, Any]:
             raise TtsError("API key Gemini belum diisi.")
         try:
             from google import genai
+            from google.genai import types
 
-            client = genai.Client(api_key=api_key)
+            client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(api_version=GEMINI_API_VERSION),
+            )
             models = list(client.models.list())
             model_ids = [str(getattr(model, "name", "")) for model in models]
             ok_model = any(

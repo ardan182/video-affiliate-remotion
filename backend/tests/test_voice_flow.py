@@ -103,6 +103,103 @@ def test_gemini_l16_part_written_as_wav(tmp_path: Path) -> None:
         assert handle.getnframes() == 800
 
 
+def _install_fake_genai(monkeypatch: pytest.MonkeyPatch, captured: dict) -> None:
+    """Pasang modul google.genai palsu agar tidak ada panggilan jaringan."""
+    import struct
+    import sys
+    import types as pytypes
+    from types import SimpleNamespace
+
+    class _Kwargs:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+            self.kwargs = kwargs
+
+    pcm = struct.pack("<800h", *([0] * 800))
+
+    class _FakeModels:
+        def generate_content(self, **kwargs):
+            captured["generate"] = kwargs
+            # SDK asli memberikan PCM mentah sebagai bytes (bukan base64).
+            part = SimpleNamespace(
+                inline_data=SimpleNamespace(
+                    data=pcm,
+                    mime_type="audio/L16;codec=pcm;rate=24000",
+                )
+            )
+            return SimpleNamespace(
+                candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))]
+            )
+
+        def list(self):
+            return [
+                SimpleNamespace(name="models/gemini-2.5-flash-preview-tts"),
+                SimpleNamespace(name="models/gemini-2.5-flash"),
+            ]
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            captured["client_kwargs"] = kwargs
+            self.models = _FakeModels()
+
+    genai_mod = pytypes.ModuleType("google.genai")
+    genai_mod.Client = _FakeClient
+    types_mod = pytypes.ModuleType("google.genai.types")
+    for name in (
+        "HttpOptions",
+        "GenerateContentConfig",
+        "SpeechConfig",
+        "VoiceConfig",
+        "PrebuiltVoiceConfig",
+    ):
+        setattr(types_mod, name, type(name, (_Kwargs,), {}))
+    google_mod = pytypes.ModuleType("google")
+    google_mod.genai = genai_mod
+
+    monkeypatch.setitem(sys.modules, "google", google_mod)
+    monkeypatch.setitem(sys.modules, "google.genai", genai_mod)
+    monkeypatch.setitem(sys.modules, "google.genai.types", types_mod)
+
+
+def test_gemini_synthesize_uses_v1beta_api(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import tts as tts_service
+
+    captured: dict = {}
+    _install_fake_genai(monkeypatch, captured)
+    monkeypatch.setattr(tts_service, "get_secret", lambda provider: "kunci-uji")
+
+    target = tmp_path / "chunk.wav"
+    tts_service._synthesize_gemini_chunk(
+        "Halo, ini tes.", "Kore", "id", "santai", "gemini-flash", target
+    )
+
+    client_kwargs = captured["client_kwargs"]
+    assert client_kwargs["api_key"] == "kunci-uji"
+    # Model TTS hanya ada di v1beta; default SDK v1 menolak speechConfig.
+    assert client_kwargs["http_options"].api_version == "v1beta"
+    assert client_kwargs["http_options"].api_version == tts_service.GEMINI_API_VERSION
+    assert captured["generate"]["model"] == "gemini-2.5-flash-preview-tts"
+    with wave.open(str(target), "rb") as handle:
+        assert handle.getframerate() == 24000
+        assert handle.getnframes() == 800
+
+
+def test_gemini_connection_test_uses_v1beta_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import tts as tts_service
+
+    captured: dict = {}
+    _install_fake_genai(monkeypatch, captured)
+    monkeypatch.setattr(tts_service, "get_secret", lambda provider: "kunci-uji")
+
+    result = tts_service.test_provider_connection("gemini")
+
+    assert result["ok"] is True
+    assert "tidak tampak" not in result["message"]
+    assert captured["client_kwargs"]["http_options"].api_version == "v1beta"
+
+
 def test_gemini_voice_catalog(client: TestClient) -> None:
     response = client.get("/api/tts/voices", params={"provider": "gemini", "language": "id"})
     assert response.status_code == 200

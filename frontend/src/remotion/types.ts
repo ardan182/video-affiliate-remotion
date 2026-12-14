@@ -78,6 +78,45 @@ export type VideoSettings = {
   shortVideoBehavior: "loop" | "freeze";
 };
 
+export type CaptionAnimation =
+  | "none"
+  | "pop"
+  | "slide-up"
+  | "typewriter"
+  | "karaoke-bounce";
+
+export type CtaAnimation = "none" | "pop" | "slide-up";
+
+export type CameraMotion =
+  | "none"
+  | "zoom-in"
+  | "zoom-out"
+  | "pan-left"
+  | "pan-right";
+
+export type CardTransition =
+  | "fade"
+  | "slide-left"
+  | "slide-up"
+  | "wipe-right"
+  | "flip";
+
+export type CardStyle = {
+  enabled: boolean;
+  text: string;
+  durationMs: number;
+  transition: CardTransition;
+};
+
+export type EffectsSettings = {
+  captionAnimation: CaptionAnimation;
+  ctaAnimation: CtaAnimation;
+  cameraMotion: CameraMotion;
+  intensity: number;
+  intro: CardStyle;
+  outro: CardStyle;
+};
+
 export type EditorConfig = {
   presetId: PresetId | string;
   ratio: "9:16" | "16:9";
@@ -87,6 +126,7 @@ export type EditorConfig = {
   cta: CtaStyle;
   watermark: WatermarkStyle;
   audio: AudioSettings;
+  effects: EffectsSettings;
 };
 
 export type AffiliateVideoProps = {

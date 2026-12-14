@@ -158,6 +158,28 @@ class EditorAudioInput(BaseModel):
     voiceoverVolume: float = Field(default=1, ge=0, le=1.5)
 
 
+class EditorCardInput(BaseModel):
+    enabled: bool = False
+    text: str = Field(default="", max_length=80)
+    durationMs: int = Field(default=2000, ge=800, le=5000)
+    transition: Literal["fade", "slide-left", "slide-up", "wipe-right", "flip"] = "fade"
+
+
+class EditorEffectsInput(BaseModel):
+    captionAnimation: Literal[
+        "none", "pop", "slide-up", "typewriter", "karaoke-bounce"
+    ] = "pop"
+    ctaAnimation: Literal["none", "pop", "slide-up"] = "pop"
+    cameraMotion: Literal[
+        "none", "zoom-in", "zoom-out", "pan-left", "pan-right"
+    ] = "none"
+    intensity: float = Field(default=60, ge=0, le=100)
+    intro: EditorCardInput = Field(default_factory=EditorCardInput)
+    outro: EditorCardInput = Field(
+        default_factory=lambda: EditorCardInput(durationMs=3000)
+    )
+
+
 class EditorConfigInput(BaseModel):
     presetId: str = Field(default="clean-bold", max_length=60)
     ratio: Literal["9:16", "16:9"] = "9:16"
@@ -167,6 +189,7 @@ class EditorConfigInput(BaseModel):
     cta: EditorCtaInput = Field(default_factory=EditorCtaInput)
     watermark: EditorWatermarkInput = Field(default_factory=EditorWatermarkInput)
     audio: EditorAudioInput = Field(default_factory=EditorAudioInput)
+    effects: EditorEffectsInput = Field(default_factory=EditorEffectsInput)
 
 
 class CustomPresetRequest(BaseModel):

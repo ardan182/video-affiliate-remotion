@@ -2635,6 +2635,14 @@ button.preset-card:hover {
   background: var(--accent);
 }
 
+.track-intro {
+  background: #9a86d8;
+}
+
+.track-outro {
+  background: #e08a5a;
+}
+
 .track-playhead {
   position: absolute;
   z-index: 2;

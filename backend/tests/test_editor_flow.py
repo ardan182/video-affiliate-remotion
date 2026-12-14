@@ -124,6 +124,86 @@ def test_editor_validation_rejects_bad_values(client: TestClient, tmp_path: Path
     )
 
 
+def test_editor_effects_default_when_omitted(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client, tmp_path / "projects")
+    config = valid_editor()
+    assert "effects" not in config
+
+    response = client.put(f"/api/projects/{project['id']}/editor", json=config)
+    assert response.status_code == 200, response.text
+    effects = response.json()["project"]["editor"]["effects"]
+    assert effects["captionAnimation"] == "pop"
+    assert effects["ctaAnimation"] == "pop"
+    assert effects["cameraMotion"] == "none"
+    assert effects["intensity"] == 60
+    assert effects["intro"] == {
+        "enabled": False,
+        "text": "",
+        "durationMs": 2000,
+        "transition": "fade",
+    }
+    assert effects["outro"] == {
+        "enabled": False,
+        "text": "",
+        "durationMs": 3000,
+        "transition": "fade",
+    }
+
+
+def test_editor_effects_round_trip(client: TestClient, tmp_path: Path) -> None:
+    project = create_project(client, tmp_path / "projects")
+    config = valid_editor()
+    config["effects"] = {
+        "captionAnimation": "karaoke-bounce",
+        "ctaAnimation": "slide-up",
+        "cameraMotion": "zoom-in",
+        "intensity": 80,
+        "intro": {
+            "enabled": True,
+            "text": "Promo hari ini!",
+            "durationMs": 2500,
+            "transition": "slide-left",
+        },
+        "outro": {
+            "enabled": True,
+            "text": "Cek keranjang kuning",
+            "durationMs": 3500,
+            "transition": "flip",
+        },
+    }
+
+    response = client.put(f"/api/projects/{project['id']}/editor", json=config)
+    assert response.status_code == 200, response.text
+    assert response.json()["project"]["editor"]["effects"] == config["effects"]
+
+    reloaded = client.get(f"/api/projects/{project['id']}").json()["project"]
+    assert reloaded["editor"]["effects"]["intro"]["text"] == "Promo hari ini!"
+    assert reloaded["editor"]["effects"]["cameraMotion"] == "zoom-in"
+
+
+def test_editor_effects_validation_rejects_bad_values(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = create_project(client, tmp_path / "projects")
+    url = f"/api/projects/{project['id']}/editor"
+
+    bad_caption = valid_editor()
+    bad_caption["effects"] = {"captionAnimation": "tidak-ada"}
+    assert client.put(url, json=bad_caption).status_code == 422
+
+    bad_transition = valid_editor()
+    bad_transition["effects"] = {"intro": {"transition": "putar"}}
+    assert client.put(url, json=bad_transition).status_code == 422
+
+    bad_intensity = valid_editor()
+    bad_intensity["effects"] = {"intensity": 150}
+    assert client.put(url, json=bad_intensity).status_code == 422
+
+    bad_duration = valid_editor()
+    bad_duration["effects"] = {"outro": {"durationMs": 100}}
+    assert client.put(url, json=bad_duration).status_code == 422
+
+
 def _write_wav(path: Path, seconds: int = 1) -> Path:
     with wave.open(str(path), "wb") as handle:
         handle.setnchannels(1)

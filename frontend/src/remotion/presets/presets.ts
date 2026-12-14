@@ -2,6 +2,7 @@ import type {
   CaptionStyle,
   CtaStyle,
   EditorConfig,
+  EffectsSettings,
   PresetId,
   WatermarkStyle,
 } from "../types";
@@ -13,7 +14,27 @@ export type PresetDefinition = {
   caption: CaptionStyle;
   cta: Omit<CtaStyle, "text"> & { text: string };
   watermark: WatermarkStyle;
+  effects: EffectsSettings;
 };
+
+const baseEffects = (): EffectsSettings => ({
+  captionAnimation: "pop",
+  ctaAnimation: "pop",
+  cameraMotion: "none",
+  intensity: 60,
+  intro: {
+    enabled: false,
+    text: "",
+    durationMs: 2000,
+    transition: "fade",
+  },
+  outro: {
+    enabled: false,
+    text: "",
+    durationMs: 3000,
+    transition: "fade",
+  },
+});
 
 const baseCaption: CaptionStyle = {
   fontSize: 58,
@@ -57,6 +78,7 @@ export const PRESETS: PresetDefinition[] = [
       position: "top-right",
       sizePercent: 10,
     },
+    effects: baseEffects(),
   },
   {
     id: "karaoke-highlight",
@@ -92,6 +114,11 @@ export const PRESETS: PresetDefinition[] = [
       opacity: 0.75,
       position: "top-right",
       sizePercent: 10,
+    },
+    effects: {
+      ...baseEffects(),
+      captionAnimation: "karaoke-bounce",
+      intensity: 75,
     },
   },
   {
@@ -129,6 +156,24 @@ export const PRESETS: PresetDefinition[] = [
       opacity: 0.8,
       position: "top-right",
       sizePercent: 10,
+    },
+    effects: {
+      ...baseEffects(),
+      ctaAnimation: "slide-up",
+      cameraMotion: "zoom-in",
+      intensity: 80,
+      intro: {
+        enabled: true,
+        text: "Promo hari ini!",
+        durationMs: 2000,
+        transition: "slide-left",
+      },
+      outro: {
+        enabled: true,
+        text: "",
+        durationMs: 3000,
+        transition: "fade",
+      },
     },
   },
   {
@@ -168,6 +213,11 @@ export const PRESETS: PresetDefinition[] = [
       position: "top-right",
       sizePercent: 9,
     },
+    effects: {
+      ...baseEffects(),
+      captionAnimation: "slide-up",
+      intensity: 40,
+    },
   },
 ];
 
@@ -196,6 +246,11 @@ export const buildDefaultEditorConfig = (
       musicVolume: 0.18,
       ducking: true,
       voiceoverVolume: 1,
+    },
+    effects: {
+      ...preset.effects,
+      intro: { ...preset.effects.intro },
+      outro: { ...preset.effects.outro },
     },
   };
 };

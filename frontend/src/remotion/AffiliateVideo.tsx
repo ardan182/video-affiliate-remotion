@@ -5,12 +5,30 @@ import {
   Freeze,
   Loop,
   OffthreadVideo,
+  Sequence,
   Video,
   getRemotionEnvironment,
+  interpolate,
+  spring,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import type { AffiliateVideoProps, CaptionCue } from "./types";
+import {
+  TransitionSeries,
+  springTiming,
+  type TransitionPresentation,
+} from "@remotion/transitions";
+import { fade } from "@remotion/transitions/fade";
+import { slide } from "@remotion/transitions/slide";
+import { wipe } from "@remotion/transitions/wipe";
+import { flip } from "@remotion/transitions/flip";
+import type {
+  AffiliateVideoProps,
+  CaptionCue,
+  CardStyle,
+  CardTransition,
+  EffectsSettings,
+} from "./types";
 
 const findActiveCue = (
   cues: CaptionCue[],
@@ -39,6 +57,169 @@ const findActiveWordIndex = (
   return -1;
 };
 
+const DEFAULT_EFFECTS: EffectsSettings = {
+  captionAnimation: "pop",
+  ctaAnimation: "pop",
+  cameraMotion: "none",
+  intensity: 60,
+  intro: { enabled: false, text: "", durationMs: 2000, transition: "fade" },
+  outro: { enabled: false, text: "", durationMs: 3000, transition: "fade" },
+};
+
+const normalizeCard = (
+  card: Partial<CardStyle> | undefined,
+  fallbackDurationMs: number,
+): CardStyle => ({
+  enabled: false,
+  text: "",
+  durationMs: fallbackDurationMs,
+  transition: "fade",
+  ...(card ?? {}),
+});
+
+const normalizeEffects = (
+  effects: Partial<EffectsSettings> | undefined,
+): EffectsSettings => ({
+  ...DEFAULT_EFFECTS,
+  ...(effects ?? {}),
+  intro: normalizeCard(effects?.intro, 2000),
+  outro: normalizeCard(effects?.outro, 3000),
+});
+
+const presentationFor = (
+  transition: CardTransition,
+): TransitionPresentation<Record<string, unknown>> => {
+  switch (transition) {
+    case "slide-left":
+      return slide({ direction: "from-left" }) as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "slide-up":
+      return slide({ direction: "from-bottom" }) as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "wipe-right":
+      return wipe({ direction: "from-left" }) as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "flip":
+      return flip({ direction: "from-right" }) as TransitionPresentation<
+        Record<string, unknown>
+      >;
+    case "fade":
+    default:
+      return fade() as TransitionPresentation<Record<string, unknown>>;
+  }
+};
+
+const CardScene: React.FC<{
+  text: string;
+  accent: string;
+  width: number;
+}> = ({ text, accent, width }) => (
+  <AbsoluteFill
+    style={{
+      background: `radial-gradient(circle at 18% 12%, ${accent}40, transparent 48%), radial-gradient(circle at 85% 88%, ${accent}2e, transparent 50%), linear-gradient(160deg, #262019 0%, #171310 55%, #100d0b 100%)`,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: "0 9%",
+    }}
+  >
+    <div
+      style={{
+        width: "18%",
+        height: Math.max(5, Math.round(width * 0.012)),
+        borderRadius: 999,
+        background: accent,
+        marginBottom: Math.round(width * 0.045),
+      }}
+    />
+    <div
+      style={{
+        fontFamily: "'Plus Jakarta Sans', sans-serif",
+        fontWeight: 800,
+        fontSize: Math.round(width * 0.088),
+        lineHeight: 1.15,
+        color: "#ffffff",
+        textAlign: "center",
+        textShadow: "0 4px 18px rgba(0,0,0,0.5)",
+      }}
+    >
+      {text}
+    </div>
+  </AbsoluteFill>
+);
+
+const TransparentScene: React.FC = () => (
+  <AbsoluteFill style={{ backgroundColor: "transparent" }} />
+);
+
+/**
+ * Kartu intro/outro sebagai overlay di atas footage. Tidak mengubah durasi
+ * total: kartu menempati awal/akhir komposisi dan bertransisi keluar/masuk
+ * ke scene transparan yang menampakkan lapisan di bawahnya.
+ */
+const CardOverlay: React.FC<{
+  side: "intro" | "outro";
+  cardFrames: number;
+  text: string;
+  card: CardStyle;
+  accent: string;
+  width: number;
+  totalFrames: number;
+}> = ({ side, cardFrames, text, card, accent, width, totalFrames }) => {
+  if (cardFrames < 18) return null;
+  const transitionFrames = Math.max(
+    3,
+    Math.min(Math.round(cardFrames / 3), 15),
+  );
+  const presentation = presentationFor(card.transition);
+  const timing = springTiming({ durationInFrames: transitionFrames });
+  const cardScene = <CardScene text={text} accent={accent} width={width} />;
+  const transparentScene = <TransparentScene />;
+
+  return (
+    <Sequence
+      from={side === "intro" ? 0 : totalFrames - cardFrames}
+      durationInFrames={cardFrames}
+    >
+      <TransitionSeries>
+        {side === "intro" ? (
+          <>
+            <TransitionSeries.Sequence durationInFrames={cardFrames - 1}>
+              {cardScene}
+            </TransitionSeries.Sequence>
+            <TransitionSeries.Transition
+              presentation={presentation}
+              timing={timing}
+            />
+            <TransitionSeries.Sequence
+              durationInFrames={transitionFrames + 1}
+            >
+              {transparentScene}
+            </TransitionSeries.Sequence>
+          </>
+        ) : (
+          <>
+            <TransitionSeries.Sequence
+              durationInFrames={transitionFrames + 1}
+            >
+              {transparentScene}
+            </TransitionSeries.Sequence>
+            <TransitionSeries.Transition
+              presentation={presentation}
+              timing={timing}
+            />
+            <TransitionSeries.Sequence durationInFrames={cardFrames - 1}>
+              {cardScene}
+            </TransitionSeries.Sequence>
+          </>
+        )}
+      </TransitionSeries>
+    </Sequence>
+  );
+};
+
 export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
   videoSrc,
   voiceSrc,
@@ -51,9 +232,12 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
   editor,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames: totalFrames } = useVideoConfig();
   const timeMs = (frame / fps) * 1000;
   const isRendering = getRemotionEnvironment().isRendering;
+
+  const effects = normalizeEffects(editor.effects);
+  const intensityK = Math.min(1, Math.max(0, effects.intensity / 100));
 
   const activeCue = captions
     ? findActiveCue(captions.cues, timeMs)
@@ -116,6 +300,33 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
     objectPosition: `${editor.video.focusX}% ${editor.video.focusY}%`,
   });
 
+  // --- Gerakan kamera (Fase 1) -------------------------------------------
+  const camProgress = totalFrames > 1 ? frame / (totalFrames - 1) : 0;
+  let camScale = 1;
+  let camTranslateX = 0;
+  switch (effects.cameraMotion) {
+    case "zoom-in":
+      camScale = 1 + 0.08 * intensityK * camProgress;
+      break;
+    case "zoom-out":
+      camScale = 1 + 0.08 * intensityK * (1 - camProgress);
+      break;
+    case "pan-left":
+      camScale = 1 + 0.07 * intensityK;
+      camTranslateX = -3 * intensityK * camProgress;
+      break;
+    case "pan-right":
+      camScale = 1 + 0.07 * intensityK;
+      camTranslateX = 3 * intensityK * camProgress;
+      break;
+    default:
+      break;
+  }
+  const cameraTransform =
+    effects.cameraMotion === "none"
+      ? undefined
+      : `scale(${camScale}) translateX(${camTranslateX}%)`;
+
   const renderVideo = () => {
     if (editor.video.fit === "blur") {
       return (
@@ -149,9 +360,98 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
     );
   };
 
+  // --- Animasi caption (Fase 1) ------------------------------------------
+  const cueStartFrame = activeCue
+    ? Math.round((activeCue.startMs / 1000) * fps)
+    : 0;
+  const cueAge = Math.max(0, frame - cueStartFrame);
+  const cueSpring = spring({
+    frame: cueAge,
+    fps,
+    config: { damping: 14, stiffness: 160, mass: 0.7 },
+  });
+  const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+  let captionContainerStyle: React.CSSProperties = {};
+  if (effects.captionAnimation === "pop") {
+    captionContainerStyle = {
+      transform: `scale(${1 + (cueSpring - 1) * 0.25 * intensityK})`,
+      opacity: clamp01(cueSpring),
+    };
+  } else if (effects.captionAnimation === "slide-up") {
+    captionContainerStyle = {
+      transform: `translateY(${(1 - cueSpring) * 36 * captionScale * intensityK}px)`,
+      opacity: clamp01(cueSpring),
+    };
+  }
+
+  const visibleWordIndexes = activeCue
+    ? effects.captionAnimation === "typewriter"
+      ? activeCue.wordIndexes.filter((wordIndex) => {
+          const word = captions?.words[wordIndex];
+          return word ? timeMs >= word.startMs : false;
+        })
+      : activeCue.wordIndexes
+    : [];
+
+  // --- Animasi CTA (Fase 1) ----------------------------------------------
+  const ctaStartFrame = Math.max(
+    0,
+    totalFrames - Math.round((editor.cta.showLastMs / 1000) * fps),
+  );
+  const ctaAge = Math.max(0, frame - ctaStartFrame);
+  const ctaSpring = spring({
+    frame: ctaAge,
+    fps,
+    config: { damping: 12, stiffness: 170, mass: 0.8 },
+  });
+  let ctaTransform: string | undefined;
+  if (effects.ctaAnimation === "pop") {
+    ctaTransform = `scale(${1 + (ctaSpring - 1) * 0.35 * intensityK})`;
+  } else if (effects.ctaAnimation === "slide-up") {
+    ctaTransform = `translateY(${(1 - ctaSpring) * 44 * captionScale * intensityK}px)`;
+  }
+  const ctaOpacity =
+    effects.ctaAnimation === "none" ? 1 : clamp01(ctaSpring);
+  // Denyut halus setelah animasi masuk selesai.
+  const ctaPulse =
+    ctaAge > 18 && effects.ctaAnimation !== "none"
+      ? 1 + 0.015 * intensityK * Math.sin((ctaAge - 18) / 12)
+      : 1;
+
+  // --- Kartu intro/outro (Fase 2, overlay — durasi VO tidak berubah) ---
+  const maxCardFrames = Math.floor(totalFrames / 3);
+  const cardFramesFor = (card: CardStyle): number =>
+    card.enabled
+      ? Math.min(
+          Math.round((card.durationMs / 1000) * fps),
+          maxCardFrames,
+        )
+      : 0;
+  const introFrames = cardFramesFor(effects.intro);
+  const outroFrames = cardFramesFor(effects.outro);
+  const introText =
+    effects.intro.text.trim().length > 0
+      ? effects.intro.text
+      : "Selamat datang";
+  const outroText =
+    effects.outro.text.trim().length > 0
+      ? effects.outro.text
+      : editor.cta.text.trim().length > 0
+        ? editor.cta.text
+        : "Terima kasih";
+
+  // Watermark masuk perlahan di awal video.
+  const watermarkFade = interpolate(
+    frame,
+    [0, Math.max(1, Math.round(fps * 0.5))],
+    [0, 1],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
+  );
+
   return (
     <AbsoluteFill style={{ backgroundColor: "#141210" }}>
-      <AbsoluteFill>
+      <AbsoluteFill style={cameraTransform ? { transform: cameraTransform } : undefined}>
         {needsAdjustment && editor.video.shortVideoBehavior === "loop" ? (
           <Loop durationInFrames={sourceFrames}>{renderVideo()}</Loop>
         ) : needsAdjustment &&
@@ -182,7 +482,7 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
               : undefined,
             left: editor.watermark.position.endsWith("left") ? 32 : undefined,
             right: editor.watermark.position.endsWith("right") ? 32 : undefined,
-            opacity: editor.watermark.opacity,
+            opacity: editor.watermark.opacity * watermarkFade,
             fontSize: Math.round(width * (editor.watermark.sizePercent / 100) * 0.32),
             fontWeight: 800,
             color: "#ffffff",
@@ -234,6 +534,10 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
               fontSize: Math.round(Math.min(width, height) * 0.035),
               boxShadow: "0 6px 0 rgba(0,0,0,0.28)",
               textAlign: "center",
+              opacity: ctaOpacity,
+              transform: ctaTransform
+                ? `${ctaTransform} scale(${ctaPulse})`
+                : `scale(${ctaPulse})`,
             }}
           >
             {editor.cta.text}
@@ -253,6 +557,7 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
         {activeCue && (
           <div
             style={{
+              ...captionContainerStyle,
               maxWidth: `${editor.captions.maxWidthPercent}%`,
               background: editor.captions.background,
               borderRadius: editor.captions.cornerRadius,
@@ -271,10 +576,23 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
                   : "none",
             }}
           >
-            {activeCue.wordIndexes.map((wordIndex) => {
+            {visibleWordIndexes.map((wordIndex) => {
                 const word = captions?.words[wordIndex];
                 if (!word) return null;
                 const isActive = wordIndex === activeWordIndex;
+                let wordTransform: string | undefined;
+                if (isActive && effects.captionAnimation === "karaoke-bounce") {
+                  const wordAge = Math.max(
+                    0,
+                    frame - Math.round((word.startMs / 1000) * fps),
+                  );
+                  const wordSpring = spring({
+                    frame: wordAge,
+                    fps,
+                    config: { damping: 10, stiffness: 200, mass: 0.6 },
+                  });
+                  wordTransform = `scale(${1 + 0.22 * intensityK * wordSpring})`;
+                }
                 return (
                   <span
                     key={`${wordIndex}-${word.startMs}`}
@@ -289,6 +607,7 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
                         : "inherit",
                       borderRadius: isActive ? 8 : 0,
                       padding: isActive ? "0 0.18em" : 0,
+                      transform: wordTransform,
                     }}
                   >
                     {word.text}
@@ -298,6 +617,25 @@ export const AffiliateVideo: React.FC<AffiliateVideoProps> = ({
           </div>
         )}
       </AbsoluteFill>
+
+      <CardOverlay
+        side="intro"
+        cardFrames={introFrames}
+        text={introText}
+        card={effects.intro}
+        accent={editor.captions.highlightColor}
+        width={width}
+        totalFrames={totalFrames}
+      />
+      <CardOverlay
+        side="outro"
+        cardFrames={outroFrames}
+        text={outroText}
+        card={effects.outro}
+        accent={editor.captions.highlightColor}
+        width={width}
+        totalFrames={totalFrames}
+      />
 
       <Audio src={voiceSrc} volume={editor.audio.voiceoverVolume} />
       {musicSrc && (

@@ -58,6 +58,12 @@ const mergeWithDefaults = (saved: EditorConfig | null): EditorConfig => {
     cta: { ...base.cta, ...(saved.cta ?? {}) },
     watermark: { ...base.watermark, ...(saved.watermark ?? {}) },
     audio: { ...base.audio, ...(saved.audio ?? {}) },
+    effects: {
+      ...base.effects,
+      ...(saved.effects ?? {}),
+      intro: { ...base.effects.intro, ...(saved.effects?.intro ?? {}) },
+      outro: { ...base.effects.outro, ...(saved.effects?.outro ?? {}) },
+    },
   };
 };
 
@@ -339,6 +345,9 @@ export const EditorStep = ({
   const update = (patch: Partial<EditorConfig>) =>
     setEditor((current) => ({ ...current, ...patch }));
 
+  const updateEffects = (patch: Partial<EditorConfig["effects"]>) =>
+    update({ effects: { ...editor.effects, ...patch } });
+
   const applySystemPreset = (preset: PresetDefinition) => {
     setEditor((current) => ({
       ...current,
@@ -348,6 +357,11 @@ export const EditorStep = ({
       watermark: {
         ...preset.watermark,
         imageSrc: wmMode === "logo" ? current.watermark.imageSrc : undefined,
+      },
+      effects: {
+        ...preset.effects,
+        intro: { ...preset.effects.intro },
+        outro: { ...preset.effects.outro },
       },
     }));
     notify(`Preset ${preset.name} diterapkan ke preview.`, "success");
@@ -606,6 +620,35 @@ export const EditorStep = ({
     {
       label: "OVERLAY",
       segments: [
+        ...(editor.effects.intro.enabled && durationMs
+          ? [
+              {
+                left: 0,
+                width: Math.min(
+                  100,
+                  Math.max(1.2, (editor.effects.intro.durationMs / durationMs) * 100),
+                ),
+                className: "track-intro",
+                title: `Intro: ${editor.effects.intro.text || "Selamat datang"}`,
+              },
+            ]
+          : []),
+        ...(editor.effects.outro.enabled && durationMs
+          ? [
+              {
+                left: Math.max(
+                  0,
+                  100 - (editor.effects.outro.durationMs / durationMs) * 100,
+                ),
+                width: Math.min(
+                  100,
+                  Math.max(1.2, (editor.effects.outro.durationMs / durationMs) * 100),
+                ),
+                className: "track-outro",
+                title: `Outro: ${editor.effects.outro.text || editor.cta.text || "Terima kasih"}`,
+              },
+            ]
+          : []),
         ...(editor.watermark.enabled
           ? [{ left: 0, width: 100, className: "track-watermark", title: "Watermark" }]
           : []),
@@ -699,8 +742,8 @@ export const EditorStep = ({
               Simpan sebagai preset kustom
             </Button>
             <span className="hint">
-              Preset mengubah caption, CTA, dan watermark. Rasio, resolusi, dan audio
-              tetap seperti pengaturanmu.
+              Preset mengubah caption, CTA, watermark, dan efek animasi. Rasio,
+              resolusi, dan audio tetap seperti pengaturanmu.
             </span>
           </div>
 
@@ -791,6 +834,205 @@ export const EditorStep = ({
                 ? " Footage akan disesuaikan sesuai pilihan di atas."
                 : " Video yang lebih panjang dipotong mengikuti VO."}
             </p>
+          </div>
+
+          <span className="section-label">Efek &amp; animasi</span>
+          <div className="inspector-panel">
+            <span className="mini-label">Animasi caption</span>
+            <Segmented
+              value={editor.effects.captionAnimation}
+              ariaLabel="Animasi caption"
+              options={[
+                { value: "none", label: "Tanpa" },
+                { value: "pop", label: "Pop" },
+                { value: "slide-up", label: "Slide naik" },
+                { value: "typewriter", label: "Ketik" },
+                { value: "karaoke-bounce", label: "Karaoke bounce" },
+              ]}
+              onChange={(value) =>
+                updateEffects({
+                  captionAnimation: value as EditorConfig["effects"]["captionAnimation"],
+                })
+              }
+            />
+            <span className="mini-label">Animasi CTA</span>
+            <Segmented
+              value={editor.effects.ctaAnimation}
+              ariaLabel="Animasi CTA"
+              options={[
+                { value: "none", label: "Tanpa" },
+                { value: "pop", label: "Pop" },
+                { value: "slide-up", label: "Slide naik" },
+              ]}
+              onChange={(value) =>
+                updateEffects({
+                  ctaAnimation: value as EditorConfig["effects"]["ctaAnimation"],
+                })
+              }
+            />
+            <span className="mini-label">Gerakan kamera</span>
+            <Segmented
+              value={editor.effects.cameraMotion}
+              ariaLabel="Gerakan kamera"
+              options={[
+                { value: "none", label: "Diam" },
+                { value: "zoom-in", label: "Zoom masuk" },
+                { value: "zoom-out", label: "Zoom keluar" },
+                { value: "pan-left", label: "Geser kiri" },
+                { value: "pan-right", label: "Geser kanan" },
+              ]}
+              onChange={(value) =>
+                updateEffects({
+                  cameraMotion: value as EditorConfig["effects"]["cameraMotion"],
+                })
+              }
+            />
+            <SliderRow
+              label="Intensitas efek"
+              value={editor.effects.intensity}
+              min={0}
+              max={100}
+              display={`${editor.effects.intensity}%`}
+              onChange={(value) => updateEffects({ intensity: value })}
+            />
+            <ToggleRow
+              title="Kartu intro"
+              description="Layar pembuka di atas footage. Voiceover dan caption tidak bergeser."
+              checked={editor.effects.intro.enabled}
+              onChange={(checked) =>
+                updateEffects({
+                  intro: { ...editor.effects.intro, enabled: checked },
+                })
+              }
+            >
+              {editor.effects.intro.enabled && (
+                <div className="toggle-children">
+                  <Field label="Teks intro">
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={editor.effects.intro.text}
+                        maxLength={80}
+                        placeholder="Contoh: Serum Glow Harga Promo"
+                        onChange={(event) =>
+                          updateEffects({
+                            intro: {
+                              ...editor.effects.intro,
+                              text: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                  <SliderRow
+                    label="Durasi intro"
+                    value={editor.effects.intro.durationMs / 1000}
+                    min={1}
+                    max={4}
+                    step={0.5}
+                    display={`${editor.effects.intro.durationMs / 1000} dtk`}
+                    onChange={(value) =>
+                      updateEffects({
+                        intro: {
+                          ...editor.effects.intro,
+                          durationMs: Math.round(value * 1000),
+                        },
+                      })
+                    }
+                  />
+                  <span className="mini-label">Transisi intro</span>
+                  <Segmented
+                    value={editor.effects.intro.transition}
+                    ariaLabel="Transisi intro"
+                    options={[
+                      { value: "fade", label: "Fade" },
+                      { value: "slide-left", label: "Slide kiri" },
+                      { value: "slide-up", label: "Slide bawah" },
+                      { value: "wipe-right", label: "Wipe kanan" },
+                      { value: "flip", label: "Flip" },
+                    ]}
+                    onChange={(value) =>
+                      updateEffects({
+                        intro: {
+                          ...editor.effects.intro,
+                          transition: value as EditorConfig["effects"]["intro"]["transition"],
+                        },
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </ToggleRow>
+            <ToggleRow
+              title="Kartu outro"
+              description="Layar penutup di atas footage. Kosongkan teks untuk memakai teks CTA."
+              checked={editor.effects.outro.enabled}
+              onChange={(checked) =>
+                updateEffects({
+                  outro: { ...editor.effects.outro, enabled: checked },
+                })
+              }
+            >
+              {editor.effects.outro.enabled && (
+                <div className="toggle-children">
+                  <Field label="Teks outro">
+                    {(id) => (
+                      <Input
+                        id={id}
+                        value={editor.effects.outro.text}
+                        maxLength={80}
+                        placeholder="Contoh: Cek keranjang kuning sekarang"
+                        onChange={(event) =>
+                          updateEffects({
+                            outro: {
+                              ...editor.effects.outro,
+                              text: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                  <SliderRow
+                    label="Durasi outro"
+                    value={editor.effects.outro.durationMs / 1000}
+                    min={1}
+                    max={5}
+                    step={0.5}
+                    display={`${editor.effects.outro.durationMs / 1000} dtk`}
+                    onChange={(value) =>
+                      updateEffects({
+                        outro: {
+                          ...editor.effects.outro,
+                          durationMs: Math.round(value * 1000),
+                        },
+                      })
+                    }
+                  />
+                  <span className="mini-label">Transisi outro</span>
+                  <Segmented
+                    value={editor.effects.outro.transition}
+                    ariaLabel="Transisi outro"
+                    options={[
+                      { value: "fade", label: "Fade" },
+                      { value: "slide-left", label: "Slide kiri" },
+                      { value: "slide-up", label: "Slide bawah" },
+                      { value: "wipe-right", label: "Wipe kanan" },
+                      { value: "flip", label: "Flip" },
+                    ]}
+                    onChange={(value) =>
+                      updateEffects({
+                        outro: {
+                          ...editor.effects.outro,
+                          transition: value as EditorConfig["effects"]["outro"]["transition"],
+                        },
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </ToggleRow>
           </div>
 
           <span className="section-label">Caption</span>
@@ -1671,6 +1913,23 @@ export const EditorStep = ({
           <div>
             <span>Musik latar</span>
             <b>{project.music ? project.music.filename : "Tanpa musik"}</b>
+          </div>
+          <div>
+            <span>Efek &amp; animasi</span>
+            <b>
+              {[
+                editor.effects.captionAnimation !== "none"
+                  ? `Caption ${editor.effects.captionAnimation}`
+                  : null,
+                editor.effects.cameraMotion !== "none"
+                  ? `Kamera ${editor.effects.cameraMotion}`
+                  : null,
+                editor.effects.intro.enabled ? "Intro" : null,
+                editor.effects.outro.enabled ? "Outro" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Tanpa efek"}
+            </b>
           </div>
           <div>
             <span>Ruang disk drive proyek</span>

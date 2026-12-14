@@ -160,6 +160,16 @@ Prioritas: **P0** wajib untuk MVP, **P1** penting setelah alur inti stabil, **P2
 - **P0 — Fit/crop:** jika rasio sumber berbeda dari rasio output, preview menunjukkan hasil crop/fit. Pengguna dapat memilih fill/crop, contain dengan latar, atau latar blur; jangan memotong subjek tanpa preview.
 - **P0 — Preview:** preview komposisi final dapat dimainkan sebelum render. Preview dan render memakai komposisi, aset, serta parameter yang sama.
 - **P1 — Penempatan:** kontrol posisi CTA/caption/watermark dengan batas area aman platform.
+- **P0 — Efek & animasi (M8):** animasi caption (tanpa/pop/slide naik/ketik/karaoke bounce), animasi CTA (tanpa/pop/slide naik), gerakan kamera (diam/zoom masuk/zoom keluar/geser kiri/geser kanan), dan intensitas efek — semuanya memakai util animasi Remotion (`spring`, `interpolate`, `@remotion/transitions`) dan tersimpan per proyek/preset kustom. Setiap preset sistem memberi default efek sendiri.
+- **P0 — Kartu intro/outro (M8):** layar pembuka/penutup sebagai overlay di atas footage dengan transisi Remotion (fade, slide, wipe, flip; `TransitionSeries` + `springTiming`). Durasi kartu tidak mengubah durasi VO/caption; durasi kartu dibatasi sepertiga durasi total agar footage tetap terlihat.
+
+#### Backlog efek Fase 3 (belum dikerjakan)
+
+- **Progress bar / underline / badge** digambar bertahap memakai `@remotion/shapes` + `@remotion/paths` (mis. progress menonton, underline kata kunci).
+- **Stiker Lottie** (`.json`) untuk panah/stiker promo memakai `@remotion/lottie`, lengkap dengan unggahan berkas per proyek.
+- **Camera shake** halus (handheld) memakai `@remotion/noise`.
+- **Motion blur pada transisi** memakai `motionBlur` di `@remotion/transitions` / `@remotion/motion-blur` — paling mahal di waktu render, hanya sebagai opsi opt-in.
+- **Efek per-scene lanjutan:** zoom-blur, iris, clock-wipe, cube, dan crosswarp dari `@remotion/transitions` untuk kartu intro/outro atau pemisah bab.
 
 ### 7.6 Durasi dan sinkronisasi media
 
