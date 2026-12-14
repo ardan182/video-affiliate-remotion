@@ -21,9 +21,10 @@ backend/data/
 backend/data/secrets.json
 *.local.json
 
-# runtime media / samples
-samples/
-projects/
+# runtime media / samples (hanya di root repo — jangan sampai menyembunyikan
+# folder sumber seperti frontend/src/components/projects/)
+/samples/
+/projects/
 
 # editor / os
 .vscode/
@@ -33,4 +34,4 @@ Thumbs.db
 
 # logs
 *.log
-logs/
+/logs/

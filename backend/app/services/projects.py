@@ -188,6 +188,22 @@ def _payload(
         voice = None
     payload["voice"] = voice
     captions = manifest.get("captions") or None
+    raw_renders = manifest.get("renders")
+    enriched_renders: list[dict[str, Any]] = []
+    if isinstance(raw_renders, list):
+        for item in raw_renders:
+            if not isinstance(item, dict):
+                continue
+            entry = dict(item)
+            filename = str(entry.get("filename") or "")
+            if filename:
+                entry["mp4Url"] = f"/api/media/{project_id}/renders/{filename}"
+                entry["srtUrl"] = (
+                    f"/api/media/{project_id}/renders/{Path(filename).with_suffix('.srt').name}"
+                )
+            enriched_renders.append(entry)
+    payload["renders"] = enriched_renders
+
     payload["hasScript"] = bool(str(script.get("text") or "").strip())
     payload["hasVoice"] = bool(voice)
     payload["hasCaptions"] = bool(captions)

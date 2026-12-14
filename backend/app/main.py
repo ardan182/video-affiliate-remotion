@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import captions, editor, fs, media, projects, settings, voice
+from app.api import captions, editor, fs, media, projects, render, settings, voice
 from app.core.secrets_store import SecretError
 from app.core.config import API_PORT, FRONTEND_DEV_ORIGINS
 from app.core.database import init_db
@@ -17,6 +17,7 @@ from app.services.ffprobe import MediaValidationError
 from app.services.captions import CaptionError
 from app.services.jobs import JobError, fail_stale_jobs
 from app.services.projects import ProjectError
+from app.services.renders import RenderError
 from app.services.tts import TtsError
 
 
@@ -74,6 +75,11 @@ async def caption_error_handler(_: Request, error: CaptionError) -> JSONResponse
     return JSONResponse(status_code=400, content={"detail": str(error)})
 
 
+@app.exception_handler(RenderError)
+async def render_error_handler(_: Request, error: RenderError) -> JSONResponse:
+    return JSONResponse(status_code=400, content={"detail": str(error)})
+
+
 @app.exception_handler(UnsafePathError)
 async def unsafe_path_handler(_: Request, error: UnsafePathError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(error)})
@@ -86,6 +92,7 @@ app.include_router(fs.router)
 app.include_router(voice.router)
 app.include_router(captions.router)
 app.include_router(editor.router)
+app.include_router(render.router)
 
 
 @app.get("/api/health")

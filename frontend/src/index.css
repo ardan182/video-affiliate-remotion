@@ -2647,6 +2647,118 @@ button.preset-card:hover {
   pointer-events: none;
 }
 
+/* Render result */
+
+.render-job-panel {
+  margin-top: 0;
+}
+
+.render-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.render-summary > div {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffdfa;
+  padding: 9px 11px;
+  min-width: 0;
+}
+
+.render-summary span {
+  display: block;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.render-summary b {
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.render-result-card {
+  padding: 15px;
+}
+
+.render-result-video {
+  width: 100%;
+  border: 1px solid var(--ink);
+  border-radius: 10px;
+  background: #141210;
+  aspect-ratio: 9 / 16;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.render-result-meta {
+  font-size: 9px;
+  color: var(--muted);
+  margin: 9px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.render-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+.render-history {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.render-history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 9.5px;
+  color: var(--ink2);
+  min-width: 0;
+}
+
+.render-history-row .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+}
+
+.render-history-links {
+  display: inline-flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.render-history-links a {
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.render-history-links a:hover {
+  text-decoration: underline;
+}
+
 /* Preview sidebar */
 
 .preview-card {
@@ -3360,7 +3472,8 @@ button.preset-card:hover {
   }
 
   .form-grid,
-  .script-options-grid {
+  .script-options-grid,
+  .render-summary {
     grid-template-columns: 1fr;
   }
 

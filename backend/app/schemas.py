@@ -172,3 +172,7 @@ class EditorConfigInput(BaseModel):
 class CustomPresetRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     config: EditorConfigInput
+
+
+class RenderRequest(BaseModel):
+    editor: EditorConfigInput | None = None

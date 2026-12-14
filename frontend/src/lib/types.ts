@@ -27,6 +27,24 @@ export type CustomPreset = {
   updatedAt: string;
 };
 
+export type RenderMeta = {
+  id: string;
+  jobId?: string;
+  filename: string;
+  mp4Path?: string;
+  srtPath?: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationMs: number;
+  sizeBytes: number;
+  configHash?: string;
+  presetId?: string;
+  createdAt?: string;
+  mp4Url?: string;
+  srtUrl?: string;
+};
+
 export type ProjectVideo = {
   filename: string;
   durationMs: number;
@@ -188,7 +206,7 @@ export type Project = {
   editor: EditorConfig | null;
   music: MusicMeta | null;
   watermarkImage: WatermarkImageMeta | null;
-  renders: Array<Record<string, unknown>>;
+  renders: RenderMeta[];
   hasScript: boolean;
   hasVoice: boolean;
   hasCaptions: boolean;

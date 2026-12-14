@@ -14,7 +14,7 @@ Terakhir diperbarui: 14 Desember 2026
 | M3 — Voiceover (TTS) | Selesai |
 | M4 — Whisper & caption | Selesai |
 | M5 — Editor & preset | Selesai |
-| M6 — Render & ekspor | Belum |
+| M6 — Render & ekspor | Selesai |
 | M7 — Stabilisasi | Belum |
 
 ## M0 — Fondasi & technical spike
@@ -149,6 +149,24 @@ Terakhir diperbarui: 14 Desember 2026
 - Uji browser: alur penuh video→naskah→VO→caption→Editor; terapkan Neon Promo, rasio 16:9, mode blur, simpan preset kustom, unggah musik; reload dan pastikan preset kustom aktif + 1280×720. **Lolos.** Screenshot menunjukkan Player dengan latar blur, caption Neon, watermark, dan timeline lengkap.
 - E2E M1–M4 dijalankan ulang: **tetap lolos**. Lint & build bersih.
 - Catatan: tombol render di editor masih nonaktif berlabel "Tahap 6" — render MP4 + SRT adalah M6.
+
+## M6 — Render & ekspor
+
+- [x] Tombol Render aktif dengan dialog ringkasan (rasio, resolusi/dimensi, durasi hasil, preset, video, VO, caption, musik)
+- [x] Render sebagai job lokal serial: Remotion CLI (H.264, concurrency 2), progres nyata per frame dari output CLI, bisa dibatalkan (pohon proses dimatikan), coba lagi dari panel
+- [x] Media proyek disajikan ke renderer lewat server HTTP lokal sementara milik job (port acak + token) — renderer hanya menerima http/https
+- [x] Output ditulis ke file temporer lalu diverifikasi ffprobe (dimensi harus sesuai pilihan), barulah dipindah atomik ke `renders/final-{rasio}-{resolusi}-{waktu}.mp4`
+- [x] SRT dibuat dari cue kanonis yang sama dan disimpan di samping MP4; hanya tersedia setelah render sukses
+- [x] Riwayat render tercatat di manifest + tabel SQLite (dimensi, durasi, ukuran, hash konfigurasi); render ulang memakai VO/caption yang ada
+- [x] Kartu hasil render di Editor: pemutar MP4 final, Unduh MP4, Unduh SRT, Buka folder, daftar render sebelumnya
+- [x] Prasyarat ditegakkan backend: video, voiceover, dan caption wajib ada sebelum render dimulai
+
+### Hasil uji M6
+
+- `pytest`: **39 tes lolos** (37 lama + 2 baru: prasyarat render ditolak dengan pesan jelas; render penuh menghasilkan MP4 720×1280 terverifikasi + SRT, tanpa file temporer tertinggal).
+- Uji browser: alur penuh sampai dialog “Periksa sebelum render” → Mulai render → kartu hasil dengan pemutar video render + Unduh MP4/SRT. **Lolos.**
+- E2E M1–M5 dijalankan ulang: **tetap lolos**. Lint & build bersih.
+- Catatan teknis: renderer Remotion menolak `file://` dan hanya mengunduh http/https — karena itu worker menyalakan server berkas lokal sementara per job. File temporer (props/output) selalu dibersihkan, termasuk saat batal/gagal.
 
 ## Keputusan yang sudah dikunci
 

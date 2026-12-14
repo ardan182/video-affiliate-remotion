@@ -265,6 +265,14 @@ export const api = {
       json("POST", { provider }),
     ),
 
+  startRender: async (projectId: string, editor: EditorConfig) =>
+    (
+      await request<{ job: VoiceJob }>(
+        `/api/projects/${projectId}/render`,
+        json("POST", { editor }),
+      )
+    ).job,
+
   updateEditor: async (projectId: string, editor: EditorConfig) =>
     (
       await request<ProjectResponse>(
