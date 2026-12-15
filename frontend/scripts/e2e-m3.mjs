@@ -65,11 +65,41 @@ try {
   await page.getByRole("button", { name: /Selanjutnya: VO/ }).click();
   await page.getByRole("heading", { name: /Voiceover/ }).waitFor();
   await page.getByRole("group", { name: "Penyedia suara" }).getByRole("button", { name: "Edge TTS" }).click();
-  await page.locator(".voice-card").first().waitFor({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Pilih suara" }).click();
+  await page.getByRole("option").first().waitFor({ timeout: 60_000 });
 
-  // 4) Contoh suara.
+  // 4) Contoh suara langsung dari dropdown: tombol play di baris suaranya
+  // harus memutar sendiri (berubah jadi stop), dropdown tetap terbuka, dan
+  // tidak ada lagi area pemutar "Contoh suara terpilih" di bawah.
   await page.getByRole("button", { name: /Putar contoh suara/ }).first().click();
-  await page.getByText("Contoh suara terpilih").waitFor({ timeout: 150_000 });
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector(
+        ".select-preview-btn.is-playing, .select-preview-btn.is-ready",
+      ),
+    null,
+    { timeout: 150_000 },
+  );
+  if (await page.locator(".select-preview-btn.is-ready").count()) {
+    // Autoplay ditolak browser: klik lagi baris yang sama untuk memutar.
+    await page.getByRole("button", { name: /Putar contoh suara/ }).first().click();
+    await page.locator(".select-preview-btn.is-playing").waitFor({
+      timeout: 30_000,
+    });
+  }
+  if ((await page.getByRole("listbox").count()) === 0) {
+    throw new Error("Dropdown tertutup setelah play ditekan.");
+  }
+  if ((await page.getByText("Contoh suara terpilih").count()) > 0) {
+    throw new Error("Area pemutar contoh suara lama masih tampil.");
+  }
+  // Hentikan contoh suara sebelum generate VO penuh.
+  await page.getByRole("button", { name: /Hentikan contoh suara/ }).first().click();
+  await page.waitForFunction(
+    () => !document.querySelector(".select-preview-btn.is-playing"),
+    null,
+    { timeout: 15_000 },
+  );
 
   // 5) Buat voiceover penuh.
   await page.getByRole("button", { name: /Buat voiceover/ }).click();

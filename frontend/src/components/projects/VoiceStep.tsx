@@ -5,11 +5,8 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  AudioLines,
-  Check,
   FileAudio,
   LoaderCircle,
-  Play,
   RefreshCw,
   Sparkles,
   Upload,
@@ -33,6 +30,7 @@ import type { Project, VoiceGeneratePayload, VoiceJob } from "../../lib/types";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Progress, Spinner } from "../ui/Progress";
+import { Select } from "../ui/Select";
 import { Segmented } from "../ui/Segmented";
 import { useToast } from "../ui/toast-context";
 
@@ -87,9 +85,6 @@ export const VoiceStep = ({
     script?.language ?? (project.voice?.language === "en" ? "en" : "id"),
   );
   const [style, setStyle] = useState(project.voice?.style ?? "santai");
-  const [modelTier, setModelTier] = useState(
-    project.voice?.modelTier || settings.data?.geminiModel || "gemini-flash",
-  );
   const [selectedVoice, setSelectedVoice] = useState(project.voice?.voiceName ?? "");
 
   // Pulihkan VO/pratinjau yang masih berjalan atau terakhir gagal setelah reload.
@@ -101,6 +96,12 @@ export const VoiceStep = ({
   );
   const [starting, setStarting] = useState(false);
   const [startingPreview, setStartingPreview] = useState(false);
+  const [previewingVoice, setPreviewingVoice] = useState<string | null>(null);
+  const [requestedPreviewVoice, setRequestedPreviewVoice] = useState<string | null>(null);
+  const [requestedPreviewJobId, setRequestedPreviewJobId] = useState<string | null>(null);
+  const [playingVoice, setPlayingVoice] = useState<string | null>(null);
+  const [readyPreview, setReadyPreview] = useState<{ voiceId: string; url: string } | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const voAudioRef = useRef<HTMLAudioElement>(null);
@@ -117,10 +118,43 @@ export const VoiceStep = ({
   const previewJob = previewJobQuery.data;
   const busy = isActive(job) || isActive(previewJob) || starting || startingPreview;
 
-  useEffect(() => {
-    if (!settings.data || providerOverride) return;
-    setModelTier(settings.data.geminiModel || "gemini-flash");
-  }, [settings.data, providerOverride]);
+  const stopPreviewPlayback = () => {
+    const audio = previewAudioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    setPlayingVoice(null);
+  };
+
+  const clearPreviewPlayback = () => {
+    stopPreviewPlayback();
+    setReadyPreview(null);
+    setRequestedPreviewVoice(null);
+    setRequestedPreviewJobId(null);
+  };
+
+  const playPreview = async (voiceId: string, url: string) => {
+    let audio = previewAudioRef.current;
+    if (!audio) {
+      audio = new Audio();
+      previewAudioRef.current = audio;
+    }
+    audio.src = url;
+    audio.onended = () => setPlayingVoice(null);
+    setReadyPreview({ voiceId, url });
+    try {
+      await audio.play();
+      setPlayingVoice(voiceId);
+    } catch {
+      // Autoplay ditolak browser: baris tetap "siap putar", satu klik lagi langsung memutar.
+      setPlayingVoice(null);
+    }
+  };
+
+  useEffect(() => () => {
+    previewAudioRef.current?.pause();
+  }, []);
 
   useEffect(() => {
     if (voices.length === 0) return;
@@ -167,13 +201,15 @@ export const VoiceStep = ({
     voiceName: selectedVoice,
     language,
     style,
-    modelTier,
+    // Model Gemini diatur di Pengaturan (kartu Penyedia voiceover).
+    modelTier: settings.data?.geminiModel || "gemini-flash",
   });
 
   const changeProvider = (value: string) => {
     setProviderOverride(value);
     setSelectedVoice("");
     setActionError(null);
+    clearPreviewPlayback();
     if (settings.data && settings.data.ttsProvider !== value) {
       api
         .updateSettings({ ttsProvider: value })
@@ -184,6 +220,7 @@ export const VoiceStep = ({
 
   const generate = async () => {
     setActionError(null);
+    stopPreviewPlayback();
     setStarting(true);
     try {
       const created = await api.generateVoice(project.id, payload());
@@ -202,15 +239,22 @@ export const VoiceStep = ({
 
   const preview = async (voiceId: string = selectedVoice) => {
     setActionError(null);
+    stopPreviewPlayback();
+    setRequestedPreviewVoice(voiceId);
+    setRequestedPreviewJobId(null);
     setStartingPreview(true);
+    setPreviewingVoice(voiceId);
     try {
       const created = await api.previewVoice(project.id, {
         ...payload(),
         voiceName: voiceId,
       });
       setPreviewJobId(created.id);
+      setRequestedPreviewJobId(created.id);
       queryClient.setQueryData(["job", created.id], created);
     } catch (error) {
+      setRequestedPreviewVoice(null);
+      setRequestedPreviewJobId(null);
       setActionError(
         error instanceof ApiError
           ? error.message
@@ -218,7 +262,21 @@ export const VoiceStep = ({
       );
     } finally {
       setStartingPreview(false);
+      setPreviewingVoice(null);
     }
+  };
+
+  const togglePreview = (voiceId: string) => {
+    if (playingVoice === voiceId) {
+      stopPreviewPlayback();
+      return;
+    }
+    if (readyPreview?.voiceId === voiceId) {
+      void playPreview(voiceId, readyPreview.url);
+      return;
+    }
+    setSelectedVoice(voiceId);
+    void preview(voiceId);
   };
 
   const cancel = async (targetJobId: string | null) => {
@@ -262,6 +320,24 @@ export const VoiceStep = ({
     typeof previewJob.output?.previewUrl === "string"
       ? (previewJob.output.previewUrl as string)
       : null;
+
+  // Contoh suara yang baru selesai dibuat langsung diputar dari baris dropdown-nya.
+  useEffect(() => {
+    if (!requestedPreviewVoice || !requestedPreviewJobId) return;
+    if (previewJob?.id !== requestedPreviewJobId) return;
+    if (previewJob?.status === "succeeded" && previewUrl) {
+      const voiceId = requestedPreviewVoice;
+      setRequestedPreviewVoice(null);
+      setRequestedPreviewJobId(null);
+      void playPreview(voiceId, previewUrl);
+    } else if (
+      previewJob?.status === "failed" ||
+      previewJob?.status === "cancelled"
+    ) {
+      setRequestedPreviewVoice(null);
+      setRequestedPreviewJobId(null);
+    }
+  }, [previewJob, previewUrl, requestedPreviewVoice, requestedPreviewJobId]);
 
   const jobPanel = (current: VoiceJob | undefined, onCancel: () => void) =>
     isActive(current) ? (
@@ -326,59 +402,21 @@ export const VoiceStep = ({
             </div>
           </div>
 
-          <span className="section-label">Penyedia suara</span>
-          <Segmented
-            value={provider}
-            options={PROVIDER_OPTIONS}
-            onChange={changeProvider}
-            ariaLabel="Penyedia suara"
-          />
-
-          <div className="voice-options-row">
+          <div className="provider-voice-row">
             <div>
-              <span className="section-label">Bahasa suara</span>
+              <span className="section-label">Penyedia suara</span>
               <Segmented
-                value={language}
-                options={[
-                  { value: "id", label: "Indonesia" },
-                  { value: "en", label: "English" },
-                ]}
-                onChange={(value) => {
-                  setLanguage(value as "id" | "en");
-                  setSelectedVoice("");
-                }}
-                ariaLabel="Bahasa suara"
+                value={provider}
+                options={PROVIDER_OPTIONS}
+                onChange={changeProvider}
+                ariaLabel="Penyedia suara"
               />
             </div>
-            <div>
-              <span className="section-label">Gaya penyampaian</span>
-              <Segmented
-                value={style}
-                options={STYLE_OPTIONS}
-                onChange={setStyle}
-                ariaLabel="Gaya penyampaian"
-              />
-            </div>
-            {provider === "gemini" && (
-              <div>
-                <span className="section-label">Model Gemini</span>
-                <Segmented
-                  value={modelTier}
-                  options={[
-                    { value: "gemini-flash", label: "Flash" },
-                    { value: "gemini-pro", label: "Pro" },
-                  ]}
-                  onChange={setModelTier}
-                  ariaLabel="Model Gemini"
-                />
-              </div>
-            )}
-          </div>
+            {!isImportProvider && (
+              <div className="provider-voice-select">
+                <span className="section-label">Pilih suara</span>
 
-          {!isImportProvider && (
-            <>
-              <span className="section-label">Pilih suara</span>
-              {voicesQuery.isLoading ? (
+                {voicesQuery.isLoading ? (
                 <Spinner label="Memuat daftar suara…" />
               ) : voicesQuery.isError ? (
                 <div className="inline-alert" role="alert">
@@ -398,62 +436,70 @@ export const VoiceStep = ({
                 </div>
               ) : (
                 <>
-                  <div className="voice-grid">
-                    {voices.map((voiceInfo) => {
-                      const active = voiceInfo.id === selectedVoice;
-                      return (
-                        <div
-                          key={voiceInfo.id}
-                          className={`voice-card ${active ? "is-selected" : ""}`}
-                        >
-                          <button
-                            type="button"
-                            className="voice-card-main"
-                            aria-pressed={active}
-                            onClick={() => setSelectedVoice(voiceInfo.id)}
-                          >
-                            <span className="voice-card-name">
-                              {active && <Check size={12} />}
-                              {voiceInfo.name}
-                            </span>
-                            <small>{voiceInfo.description ?? voiceInfo.id}</small>
-                          </button>
-                          <button
-                            type="button"
-                            className="voice-preview-btn"
-                            aria-label={`Putar contoh suara ${voiceInfo.name}`}
-                            title="Putar contoh suara"
-                            disabled={busy || missingKey}
-                            onClick={() => {
-                              setSelectedVoice(voiceInfo.id);
-                              void preview(voiceInfo.id);
-                            }}
-                          >
-                            {startingPreview ? (
-                              <LoaderCircle size={13} className="spin" />
-                            ) : (
-                              <Play size={13} />
-                            )}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <Select
+                    ariaLabel="Pilih suara"
+                    value={selectedVoice}
+                    options={voices.map((voiceInfo) => ({
+                      value: voiceInfo.id,
+                      label: voiceInfo.name,
+                      description: voiceInfo.description ?? voiceInfo.id,
+                    }))}
+                    onChange={setSelectedVoice}
+                    placeholder="Pilih suara…"
+                    searchPlaceholder="Cari suara…"
+                    searchLabel="Cari suara"
+                    emptyText="Tidak ada suara yang cocok dengan pencarianmu."
+                    onPreview={togglePreview}
+                    previewLabel={(option) =>
+                      `Putar contoh suara ${option.label}`
+                    }
+                    previewDisabled={busy || Boolean(missingKey)}
+                    previewBusyValue={
+                      previewingVoice ??
+                      (isActive(previewJob) ? requestedPreviewVoice : null)
+                    }
+                    playingValue={playingVoice}
+                    readyValue={readyPreview?.voiceId ?? null}
+                    onStopPreview={stopPreviewPlayback}
+                  />
                   {voicesQuery.data?.meta.warning && (
                     <p className="hint">{voicesQuery.data.meta.warning}</p>
                   )}
-                  {previewUrl && (
-                    <div className="preview-player">
-                      <AudioLines size={16} />
-                      <span>Contoh suara terpilih</span>
-                      <audio controls src={previewUrl} preload="metadata" />
-                    </div>
-                  )}
-                  {jobPanel(previewJob, () => void cancel(previewJobId))}
                 </>
               )}
-            </>
-          )}
+              </div>
+            )}
+          </div>
+
+          <div className="voice-options-row">
+            <div>
+              <span className="section-label">Bahasa suara</span>
+              <Segmented
+                value={language}
+                options={[
+                  { value: "id", label: "Indonesia" },
+                  { value: "en", label: "English" },
+                ]}
+                onChange={(value) => {
+                  setLanguage(value as "id" | "en");
+                  setSelectedVoice("");
+                  clearPreviewPlayback();
+                }}
+                ariaLabel="Bahasa suara"
+              />
+            </div>
+            <div>
+              <span className="section-label">Gaya penyampaian</span>
+              <Segmented
+                value={style}
+                options={STYLE_OPTIONS}
+                onChange={setStyle}
+                ariaLabel="Gaya penyampaian"
+              />
+            </div>
+          </div>
+
+          {jobPanel(previewJob, () => void cancel(previewJobId))}
 
           {isImportProvider && (
             <div className="import-box">

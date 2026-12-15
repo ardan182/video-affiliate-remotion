@@ -60,7 +60,10 @@ try {
     .getByRole("group", { name: "Penyedia suara" })
     .getByRole("button", { name: "Edge TTS" })
     .click();
-  await page.locator(".voice-card").first().waitFor({ timeout: 60_000 });
+  // Buka dropdown suara lalu pilih suara pertama.
+  await page.getByRole("button", { name: "Pilih suara" }).click();
+  await page.getByRole("option").first().waitFor({ timeout: 60_000 });
+  await page.getByRole("option").first().click();
   await page.getByRole("button", { name: /Buat voiceover/ }).click();
   await page.getByText("Voiceover siap", { exact: true }).waitFor({
     timeout: 180_000,
