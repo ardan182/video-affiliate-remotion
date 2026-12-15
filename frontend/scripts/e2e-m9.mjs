@@ -151,7 +151,8 @@ try {
     throw new Error(`Ringkasan render tidak menyebut klip: ${summaryText}`);
   }
   await page.getByRole("button", { name: "Mulai render" }).click();
-  await page.getByText("Hasil render terakhir").waitFor({ timeout: 900_000 });
+  await page.getByRole("heading", { name: "Render selesai" }).waitFor({ timeout: 900_000 });
+  await page.getByRole("link", { name: /Unduh MP4/ }).waitFor({ timeout: 15_000 });
 
   const apiProject = await (
     await fetch(`${apiBase}/api/projects/${projectId}`)

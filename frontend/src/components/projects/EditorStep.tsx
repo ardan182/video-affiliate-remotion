@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Player, type PlayerRef } from "@remotion/player";
 import {
   AlertCircle,
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clapperboard,
   Download,
   Film,
@@ -12,10 +19,13 @@ import {
   Layers,
   LoaderCircle,
   Music,
+  Pause,
   Play,
   Plus,
   RefreshCw,
   Scissors,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Trash2,
   Type,
@@ -204,6 +214,21 @@ const ToggleRow = ({
 
 type ConfirmKind = "music" | "watermark" | "preset" | null;
 
+const TL_HEIGHT_KEY = "tl-height-2";
+
+/* Tinggi awal timeline: ingat pilihan pengguna, atau ramping di layar pendek
+   supaya preview video tetap besar. */
+const defaultTimelineHeight = (): number => {
+  try {
+    const saved = Number(localStorage.getItem(TL_HEIGHT_KEY));
+    if (saved >= 160 && saved <= 540) return saved;
+  } catch {
+    // Abaikan storage lokal tidak tersedia.
+  }
+  const viewport = typeof window === "undefined" ? 1080 : window.innerHeight;
+  return Math.min(252, Math.max(168, Math.round(viewport - 790)));
+};
+
 export const EditorStep = ({
   project,
   onPrev,
@@ -230,6 +255,7 @@ export const EditorStep = ({
   const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const [nowMs, setNowMs] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const playerRef = useRef<PlayerRef>(null);
 
   const [clips, setClips] = useState<ProjectClip[]>(() => project.clips ?? []);
@@ -239,14 +265,25 @@ export const EditorStep = ({
     "klip" | "preset" | "caption" | "overlay" | "efek" | "audio"
   >("preset");
   const [uploadingClips, setUploadingClips] = useState(false);
-  const [tlHeight, setTlHeight] = useState<number>(() => {
+  const [tlHeight, setTlHeight] = useState<number>(defaultTimelineHeight);
+  const [tlCollapsed, setTlCollapsed] = useState<boolean>(() => {
     try {
-      const saved = Number(localStorage.getItem("tl-height"));
-      return saved >= 260 && saved <= 540 ? saved : 320;
+      return localStorage.getItem("tl-collapsed") === "1";
     } catch {
-      return 320;
+      return false;
     }
   });
+  const toggleTimeline = () => {
+    setTlCollapsed((previous) => {
+      const next = !previous;
+      try {
+        localStorage.setItem("tl-collapsed", next ? "1" : "0");
+      } catch {
+        // Abaikan storage lokal tidak tersedia.
+      }
+      return next;
+    });
+  };
 
   const clipInputRef = useRef<HTMLInputElement>(null);
 
@@ -265,6 +302,9 @@ export const EditorStep = ({
   const [confirmKind, setConfirmKind] = useState<ConfirmKind>(null);
   const [busyUpload, setBusyUpload] = useState<string | null>(null);
   const [renderDialogOpen, setRenderDialogOpen] = useState(false);
+  const [renderResultOpen, setRenderResultOpen] = useState(false);
+  const renderWasActiveRef = useRef(false);
+  const shownRenderResultRef = useRef<string | null>(null);
   // Pulihkan render yang masih berjalan / terakhir gagal setelah reload.
   const [renderJobId, setRenderJobId] = useHydratedJobId(project.id, "render");
   const [startingRender, setStartingRender] = useState(false);
@@ -284,15 +324,28 @@ export const EditorStep = ({
   const notifiedRenderRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!renderJob || notifiedRenderRef.current.has(renderJob.id)) return;
+    if (!renderJob) return;
+    if (renderJob.status === "running" || renderJob.status === "queued") {
+      renderWasActiveRef.current = true;
+    }
+    if (notifiedRenderRef.current.has(renderJob.id)) return;
     if (renderJob.status === "succeeded") {
       notifiedRenderRef.current.add(renderJob.id);
       notify("Render selesai. MP4 dan SRT siap di folder proyek.", "success");
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
       void queryClient.invalidateQueries({ queryKey: ["projects", project.id] });
+      if (
+        renderWasActiveRef.current &&
+        shownRenderResultRef.current !== renderJob.id
+      ) {
+        shownRenderResultRef.current = renderJob.id;
+        setRenderResultOpen(true);
+      }
+      renderWasActiveRef.current = false;
     } else if (renderJob.status === "failed" || renderJob.status === "cancelled") {
       notifiedRenderRef.current.add(renderJob.id);
       void queryClient.invalidateQueries({ queryKey: ["projects", project.id] });
+      renderWasActiveRef.current = false;
     }
   }, [renderJob, notify, project.id, queryClient]);
 
@@ -824,12 +877,41 @@ export const EditorStep = ({
     customPresets.data?.find((preset) => preset.id === editor.presetId)?.name ??
     "Kustom";
   const latestRender = project.renders[project.renders.length - 1];
+  const backdropUrl = clips[0]?.posterUrl ?? video?.posterUrl ?? null;
 
   const seekToMs = (ms: number) => {
     const frame = Math.max(0, Math.round((ms / 1000) * FPS));
     playerRef.current?.seekTo(frame);
     setNowMs(frame * (1000 / FPS));
   };
+
+  const togglePlay = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    if (player.isPlaying()) player.pause();
+    else void player.play();
+  };
+
+  const skipBy = (deltaMs: number) =>
+    seekToMs(Math.min(durationMs, Math.max(0, nowMs + deltaMs)));
+
+  // Status putar untuk ikon bar kontrol mengikuti event Player asli.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+    const onEnded = () => setIsPlaying(false);
+    player.addEventListener("play", onPlay);
+    player.addEventListener("pause", onPause);
+    player.addEventListener("ended", onEnded);
+    setIsPlaying(player.isPlaying());
+    return () => {
+      player.removeEventListener("play", onPlay);
+      player.removeEventListener("pause", onPause);
+      player.removeEventListener("ended", onEnded);
+    };
+  }, [canPreview]);
 
   const sampleWords = (project.captions?.cues[0]?.wordIndexes ?? [])
     .map((index) => project.captions?.words[index]?.text)
@@ -931,12 +1013,201 @@ export const EditorStep = ({
           <p>
             Atur preset dan elemen promosi. Preview memakai komposisi yang sama
             dengan render final — tanpa membuat ulang VO atau caption.
+            {!project.captions &&
+              " Buat caption dulu di tahap 3 agar SRT ikut dibuat setelah render."}
           </p>
         </div>
-        {saveBadge}
+        <div className="card-head-actions">
+          {saveBadge}
+          <Button variant="quiet" onClick={onPrev} icon={<ArrowLeft size={14} />}>
+            VO &amp; Caption
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!project.captions || renderActive}
+            icon={<Play size={14} />}
+            onClick={() => setRenderDialogOpen(true)}
+          >
+            Render video
+          </Button>
+        </div>
       </div>
 
       <div className="editor-layout">
+        <div className="editor-preview-col">
+          <div className="editor-stage-card">
+            <div className="editor-stage-canvas">
+              {canPreview && backdropUrl && (
+                <img
+                  className="editor-stage-bg"
+                  src={backdropUrl}
+                  alt=""
+                  aria-hidden="true"
+                />
+              )}
+              <span className="editor-stage-badge mono">
+                {editor.ratio} · {dims.width} × {dims.height} ·{" "}
+                {formatClock(durationMs)}
+              </span>
+              {canPreview ? (
+                <div
+                  className="editor-player-frame"
+                  style={
+                    {
+                      "--arw": dims.width,
+                      "--arh": dims.height,
+                    } as CSSProperties
+                  }
+                >
+                  <Player
+                    ref={playerRef}
+                    component={AffiliateVideo}
+                    inputProps={{
+                      videoSrc: video.sourceUrl as string,
+                      clips:
+                        clips.length > 0
+                          ? clips.map((clip) => ({
+                              src: clip.sourceUrl as string,
+                              durationMs: clip.durationMs,
+                              sourceInMs: clip.sourceInMs,
+                              effect: clip.effect,
+                              motionPreset: clip.motionPreset,
+                              motionStrength: clip.motionStrength,
+                              hasAudio: Boolean(clip.hasAudio),
+                              transitionToNext: clip.transitionToNext,
+                            }))
+                          : null,
+                      voiceSrc: voice.audioUrl as string,
+                      musicSrc: project.music?.url ?? null,
+                      width: dims.width,
+                      height: dims.height,
+                      fps: FPS,
+                      durationMs,
+                      sourceDurationMs,
+                      captions: project.captions
+                        ? {
+                            language: project.captions.language,
+                            durationMs: project.captions.durationMs,
+                            words: project.captions.words,
+                            cues: project.captions.cues,
+                          }
+                        : null,
+                      editor,
+                    }}
+                    durationInFrames={durationFrames}
+                    fps={FPS}
+                    compositionWidth={dims.width}
+                    compositionHeight={dims.height}
+                    style={{ width: "100%", height: "100%" }}
+                  />
+                </div>
+              ) : (
+                <div className="monitor-empty">
+                  <Clapperboard size={26} />
+                  <b>Preview belum bisa diputar</b>
+                  <span>Video atau voiceover belum lengkap.</span>
+                </div>
+              )}
+            </div>
+
+            <div className="transport-bar">
+            <span className="transport-time mono">
+              {formatClock(nowMs)} / {formatClock(durationMs)}
+            </span>
+            <div className="transport-buttons">
+              <button
+                type="button"
+                className="transport-btn"
+                aria-label="Mundur 5 detik"
+                title="Mundur 5 detik"
+                disabled={!canPreview}
+                onClick={() => skipBy(-5000)}
+              >
+                <SkipBack size={16} />
+              </button>
+              <button
+                type="button"
+                className="transport-play"
+                aria-label={isPlaying ? "Jeda" : "Putar"}
+                title={isPlaying ? "Jeda (Spasi)" : "Putar (Spasi)"}
+                disabled={!canPreview}
+                onClick={togglePlay}
+              >
+                {isPlaying ? <Pause size={20} /> : <Play size={20} />}
+              </button>
+              <button
+                type="button"
+                className="transport-btn"
+                aria-label="Maju 5 detik"
+                title="Maju 5 detik"
+                disabled={!canPreview}
+                onClick={() => skipBy(5000)}
+              >
+                <SkipForward size={16} />
+              </button>
+            </div>
+            <span className="transport-hint">Spasi untuk putar atau jeda</span>
+            </div>
+
+            {!project.captions && (
+              <p className="hint editor-stage-hint">
+                Caption belum dibuat — hasil akhir akan berisi caption setelah
+                kamu membuatnya di tahap 3.
+              </p>
+            )}
+          </div>
+
+          {renderActive && (
+            <div className="job-panel render-job-panel" role="status">
+              <div className="job-panel-head">
+                <span>
+                  <LoaderCircle size={14} className="spin" />{" "}
+                  {renderJob?.stage ?? "Merender…"}
+                </span>
+                <Button variant="quiet" size="sm" onClick={() => void cancelRender()}>
+                  Batalkan
+                </Button>
+              </div>
+              <Progress
+                value={renderJob?.progress ?? undefined}
+                label={renderJob?.stage ?? "Merender"}
+              />
+              <p className="status-caption">
+                {renderJob?.message ?? "Render berjalan di komputermu."} Render
+                memakai pengaturan editor saat tombol ditekan.
+              </p>
+            </div>
+          )}
+
+          {renderJob?.status === "failed" && renderJob.error && (
+            <div className="inline-alert" role="alert">
+              <AlertCircle size={15} />
+              <span>{renderJob.error}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw size={13} />}
+                onClick={() => setRenderDialogOpen(true)}
+              >
+                Coba lagi
+              </Button>
+            </div>
+          )}
+          {renderJob?.status === "cancelled" && (
+            <div className="callout">
+              Render dibatalkan. Pengaturan, VO, dan caption tetap aman — tekan
+              Render video lagi kapan saja.
+            </div>
+          )}
+          {renderError && (
+            <div className="inline-alert" role="alert">
+              <AlertCircle size={15} />
+              <span>{renderError}</span>
+            </div>
+          )}
+
+        </div>
+
         <div className="editor-inspector">
           <div className="inspector-tabs" role="tablist" aria-label="Panel editor">
             {(
@@ -2074,232 +2345,21 @@ export const EditorStep = ({
           )}
         </div>
 
-        <div className="editor-preview-col">
-          <div className="card preview-card editor-preview-card">
-            <div className="preview-title">
-              <b>Preview final</b>
-              <span className="mono muted">
-                {editor.ratio} · {editor.resolution}
-              </span>
-            </div>
-            <div className="monitor editor-monitor">
-              {canPreview ? (
-                <div
-                  className="editor-player-frame"
-                  style={{
-                    aspectRatio: `${dims.width}/${dims.height}`,
-                    width:
-                      dims.height > dims.width ? "min(300px, 100%)" : "100%",
-                  }}
-                >
-                  <Player
-                    ref={playerRef}
-                    component={AffiliateVideo}
-                    inputProps={{
-                      videoSrc: video.sourceUrl as string,
-                      clips:
-                        clips.length > 0
-                          ? clips.map((clip) => ({
-                              src: clip.sourceUrl as string,
-                              durationMs: clip.durationMs,
-                              sourceInMs: clip.sourceInMs,
-                              effect: clip.effect,
-                              motionPreset: clip.motionPreset,
-                              motionStrength: clip.motionStrength,
-                              hasAudio: Boolean(clip.hasAudio),
-                              transitionToNext: clip.transitionToNext,
-                            }))
-                          : null,
-                      voiceSrc: voice.audioUrl as string,
-                      musicSrc: project.music?.url ?? null,
-                      width: dims.width,
-                      height: dims.height,
-                      fps: FPS,
-                      durationMs,
-                      sourceDurationMs,
-                      captions: project.captions
-                        ? {
-                            language: project.captions.language,
-                            durationMs: project.captions.durationMs,
-                            words: project.captions.words,
-                            cues: project.captions.cues,
-                          }
-                        : null,
-                      editor,
-                    }}
-                    durationInFrames={durationFrames}
-                    fps={FPS}
-                    compositionWidth={dims.width}
-                    compositionHeight={dims.height}
-                    controls
-                    style={{ width: "100%", height: "100%" }}
-                  />
-                </div>
-              ) : (
-                <div className="monitor-empty">
-                  <Clapperboard size={26} />
-                  <b>Preview belum bisa diputar</b>
-                  <span>Video atau voiceover belum lengkap.</span>
-                </div>
-              )}
-            </div>
-            <div className="preview-meta">
-              <span>
-                {dims.width} × {dims.height} · {formatClock(durationMs)}
-              </span>
-              <b className="mono">{editor.resolution}</b>
-            </div>
-            {!project.captions && (
-              <p className="hint">
-                Caption belum dibuat — hasil akhir akan berisi caption setelah kamu
-                membuatnya di tahap 3.
-              </p>
-            )}
-          </div>
-
-          <div className="callout">
-            Preview ini memakai komposisi, preset, dan timing yang sama dengan
-            render final. Mengubah tampilan tidak membuat ulang VO atau caption.
-          </div>
-
-          {renderActive && (
-            <div className="job-panel render-job-panel" role="status">
-              <div className="job-panel-head">
-                <span>
-                  <LoaderCircle size={14} className="spin" />{" "}
-                  {renderJob?.stage ?? "Merender…"}
-                </span>
-                <Button variant="quiet" size="sm" onClick={() => void cancelRender()}>
-                  Batalkan
-                </Button>
-              </div>
-              <Progress
-                value={renderJob?.progress ?? undefined}
-                label={renderJob?.stage ?? "Merender"}
-              />
-              <p className="status-caption">
-                {renderJob?.message ?? "Render berjalan di komputermu."} Render
-                memakai pengaturan editor saat tombol ditekan.
-              </p>
-            </div>
-          )}
-
-          {renderJob?.status === "failed" && renderJob.error && (
-            <div className="inline-alert" role="alert">
-              <AlertCircle size={15} />
-              <span>{renderJob.error}</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<RefreshCw size={13} />}
-                onClick={() => setRenderDialogOpen(true)}
-              >
-                Coba lagi
-              </Button>
-            </div>
-          )}
-          {renderJob?.status === "cancelled" && (
-            <div className="callout">
-              Render dibatalkan. Pengaturan, VO, dan caption tetap aman — tekan
-              Render video lagi kapan saja.
-            </div>
-          )}
-          {renderError && (
-            <div className="inline-alert" role="alert">
-              <AlertCircle size={15} />
-              <span>{renderError}</span>
-            </div>
-          )}
-
-          {latestRender?.mp4Url && (
-            <div className="card render-result-card">
-              <div className="preview-title">
-                <b>Hasil render terakhir</b>
-                <Badge tone="ok" dot>
-                  {latestRender.width}×{latestRender.height}
-                </Badge>
-              </div>
-              <video
-                controls
-                src={latestRender.mp4Url}
-                preload="metadata"
-                className="render-result-video"
-              />
-              <p className="render-result-meta mono" title={latestRender.filename}>
-                {latestRender.filename} · {formatBytes(latestRender.sizeBytes)} ·{" "}
-                {formatDurationShort(latestRender.durationMs)}
-                {latestRender.createdAt
-                  ? ` · ${formatDate(latestRender.createdAt)}`
-                  : ""}
-              </p>
-              <div className="render-result-actions">
-                <a
-                  className="btn btn-primary btn-sm"
-                  href={latestRender.mp4Url}
-                  download={latestRender.filename}
-                >
-                  <Download size={13} /> Unduh MP4
-                </a>
-                {latestRender.srtUrl && (
-                  <a
-                    className="btn btn-secondary btn-sm"
-                    href={latestRender.srtUrl}
-                    download={latestRender.filename.replace(/\.mp4$/i, ".srt")}
-                  >
-                    <Download size={13} /> Unduh SRT
-                  </a>
-                )}
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  icon={<FolderOpen size={14} />}
-                  onClick={() => void api.openFolder(project.id).catch(() => undefined)}
-                >
-                  Buka folder
-                </Button>
-              </div>
-              {project.renders.length > 1 && (
-                <div className="render-history">
-                  {[...project.renders].reverse().slice(1).map((render) => (
-                    <div className="render-history-row" key={render.id}>
-                      <span className="mono" title={render.filename}>
-                        {render.filename}
-                      </span>
-                      <span className="render-history-links">
-                        {render.mp4Url && (
-                          <a href={render.mp4Url} download={render.filename}>
-                            MP4
-                          </a>
-                        )}
-                        {render.srtUrl && (
-                          <a
-                            href={render.srtUrl}
-                            download={render.filename.replace(/\.mp4$/i, ".srt")}
-                          >
-                            SRT
-                          </a>
-                        )}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
         <div
           className="tl-resize-handle"
           title="Seret untuk mengubah tinggi timeline. Klik dua kali untuk mengembalikan."
           onDoubleClick={() => {
-            setTlHeight(320);
+            setTlCollapsed(false);
             try {
-              localStorage.setItem("tl-height", "320");
+              localStorage.removeItem(TL_HEIGHT_KEY);
+              localStorage.setItem("tl-collapsed", "0");
             } catch {
               // Abaikan storage lokal tidak tersedia.
             }
+            setTlHeight(defaultTimelineHeight());
           }}
           onPointerDown={(event) => {
+            if (tlCollapsed) return;
             event.preventDefault();
             const y0 = event.clientY;
             const h0 = tlHeight;
@@ -2307,14 +2367,14 @@ export const EditorStep = ({
             const el = event.currentTarget;
             el.setPointerCapture(event.pointerId);
             const move = (moveEvent: PointerEvent) => {
-              latest = Math.min(540, Math.max(260, h0 + (moveEvent.clientY - y0)));
+              latest = Math.min(540, Math.max(160, h0 + (moveEvent.clientY - y0)));
               setTlHeight(latest);
             };
             const up = () => {
               el.removeEventListener("pointermove", move);
               el.removeEventListener("pointerup", up);
               try {
-                localStorage.setItem("tl-height", String(Math.round(latest)));
+                localStorage.setItem(TL_HEIGHT_KEY, String(Math.round(latest)));
               } catch {
                 // Abaikan storage lokal tidak tersedia.
               }
@@ -2324,8 +2384,23 @@ export const EditorStep = ({
           }}
         >
           <span />
+          <button
+            type="button"
+            className="tl-collapse-btn"
+            aria-label={tlCollapsed ? "Buka timeline" : "Lipat timeline"}
+            aria-expanded={!tlCollapsed}
+            title={tlCollapsed ? "Buka timeline" : "Lipat timeline"}
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onClick={toggleTimeline}
+          >
+            {tlCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
         </div>
-        <div className="editor-timeline-new" style={{ height: tlHeight }}>
+        <div
+          className={`editor-timeline-new${tlCollapsed ? " is-collapsed" : ""}`}
+          style={{ height: tlCollapsed ? 50 : tlHeight }}
+        >
           <Timeline
             clips={clips}
             durationMs={durationMs}
@@ -2411,29 +2486,6 @@ export const EditorStep = ({
             }}
           />
         </div>
-      </div>
-
-      <div className="footer-actions">
-        <Button variant="quiet" onClick={onPrev} icon={<ArrowLeft size={14} />}>
-          VO &amp; Caption
-        </Button>
-        <span className="footnote">
-          {!project.captions
-            ? "Buat caption dulu di tahap 3 agar SRT ikut dibuat setelah render."
-            : saving
-              ? "Menyimpan konfigurasi editor…"
-              : saveError
-                ? "Perubahan terakhir belum tersimpan."
-                : "Konfigurasi editor tersimpan otomatis di proyek ini."}
-        </span>
-        <Button
-          variant="primary"
-          disabled={!project.captions || renderActive}
-          icon={<Play size={14} />}
-          onClick={() => setRenderDialogOpen(true)}
-        >
-          Render video
-        </Button>
       </div>
 
       <Modal
@@ -2620,6 +2672,83 @@ export const EditorStep = ({
         </p>
       </Modal>
 
+      <Modal
+        open={renderResultOpen && Boolean(latestRender?.mp4Url)}
+        onClose={() => setRenderResultOpen(false)}
+        title="Render selesai"
+        description="MP4 dan SRT sudah disimpan di folder renders proyek ini."
+        footer={
+          <Button variant="quiet" onClick={() => setRenderResultOpen(false)}>
+            Tutup
+          </Button>
+        }
+      >
+        {latestRender?.mp4Url && (
+          <>
+            <p className="render-result-meta mono" title={latestRender.filename}>
+              {latestRender.filename} · {latestRender.width}×{latestRender.height} ·{" "}
+              {formatBytes(latestRender.sizeBytes)} ·{" "}
+              {formatDurationShort(latestRender.durationMs)}
+              {latestRender.createdAt
+                ? ` · ${formatDate(latestRender.createdAt)}`
+                : ""}
+            </p>
+            <div className="render-result-actions">
+              <a
+                className="btn btn-primary btn-sm"
+                href={latestRender.mp4Url}
+                download={latestRender.filename}
+              >
+                <Download size={13} /> Unduh MP4
+              </a>
+              {latestRender.srtUrl && (
+                <a
+                  className="btn btn-secondary btn-sm"
+                  href={latestRender.srtUrl}
+                  download={latestRender.filename.replace(/\.mp4$/i, ".srt")}
+                >
+                  <Download size={13} /> Unduh SRT
+                </a>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<FolderOpen size={14} />}
+                onClick={() => void api.openFolder(project.id).catch(() => undefined)}
+              >
+                Buka folder
+              </Button>
+            </div>
+            {project.renders.length > 1 && (
+              <div className="render-history">
+                {[...project.renders].reverse().slice(1).map((render) => (
+                  <div className="render-history-row" key={render.id}>
+                    <span className="mono" title={render.filename}>
+                      {render.filename}
+                    </span>
+                    <span className="render-history-links">
+                      {render.mp4Url && (
+                        <a href={render.mp4Url} download={render.filename}>
+                          MP4
+                        </a>
+                      )}
+                      {render.srtUrl && (
+                        <a
+                          href={render.srtUrl}
+                          download={render.filename.replace(/\.mp4$/i, ".srt")}
+                        >
+                          SRT
+                        </a>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
+
       <ConfirmDialog
         open={confirmKind !== null}
         title={
@@ -2644,3 +2773,4 @@ export const EditorStep = ({
     </div>
   );
 };
+

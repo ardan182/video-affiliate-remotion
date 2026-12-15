@@ -238,6 +238,7 @@ export const Timeline: React.FC<{
   onOverlayTiming,
 }) => {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const skipClickRef = useRef(false);
   const [width, setWidth] = useState(900);
@@ -730,7 +731,7 @@ export const Timeline: React.FC<{
       </div>
 
       <div className="tl-body">
-        <div className="tl-labels" style={{ gap: ROW_GAP }}>
+        <div className="tl-labels" ref={labelsRef} style={{ gap: ROW_GAP }}>
           <span className="tl-label-row" style={{ height: ROW_H.ruler }} />
           <span className="tl-label-row" style={{ height: ROW_H.clips }}>
             <Film size={15} /> Klip
@@ -752,6 +753,10 @@ export const Timeline: React.FC<{
         <div
           className="tl-scroll"
           ref={scrollerRef}
+          onScroll={(event) => {
+            const labels = labelsRef.current;
+            if (labels) labels.scrollTop = event.currentTarget.scrollTop;
+          }}
           onPointerDown={(event) => {
             if (busy) return;
             const el = event.currentTarget;

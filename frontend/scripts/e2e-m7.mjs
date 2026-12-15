@@ -115,11 +115,10 @@ try {
   }
 
   // Render tetap selesai normal setelah reload.
-  await page.getByText("Hasil render terakhir").waitFor({ timeout: 900_000 });
+  await page.getByRole("heading", { name: "Render selesai" }).waitFor({ timeout: 900_000 });
   await page.getByRole("link", { name: /Unduh MP4/ }).waitFor({ timeout: 15_000 });
   await page.getByRole("link", { name: /Unduh SRT/ }).waitFor({ timeout: 15_000 });
 
-  await page.locator(".render-result-card").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${outDir}/e2e-m7-render.png` });
 
   const apiProject = await (

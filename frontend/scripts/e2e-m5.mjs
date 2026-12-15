@@ -99,6 +99,38 @@ try {
   await page.locator(".editor-player-frame").waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1500);
 
+  // Editor muat satu layar: tidak ada scroll halaman.
+  const dims = await page.evaluate(() => ({
+    scrollH: document.scrollingElement?.scrollHeight ?? 0,
+    innerH: window.innerHeight,
+  }));
+  if (dims.scrollH > dims.innerH + 1) {
+    throw new Error(
+      `Editor menggulir: scrollHeight ${dims.scrollH} > innerHeight ${dims.innerH}.`,
+    );
+  }
+
+  // Preview harus besar (bukan kotak kecil 200px di tengah panggung).
+  const frameBox = await page.locator(".editor-player-frame").boundingBox();
+  if (!frameBox || frameBox.height < 400) {
+    throw new Error(
+      `Preview terlalu kecil: ${Math.round(frameBox?.height ?? 0)}px.`,
+    );
+  }
+
+  // Timeline bisa dilipat dan memberi ruang ekstra ke preview.
+  await page.getByRole("button", { name: "Lipat timeline" }).click();
+  await page.getByRole("button", { name: "Buka timeline" }).waitFor();
+  const collapsedBox = await page.locator(".editor-player-frame").boundingBox();
+  if (!collapsedBox || collapsedBox.height <= frameBox.height + 40) {
+    throw new Error(
+      `Melipat timeline tidak memperbesar preview (${Math.round(
+        collapsedBox?.height ?? 0,
+      )}px).`,
+    );
+  }
+  await page.getByRole("button", { name: "Buka timeline" }).click();
+
   // Terapkan Neon Promo, ubah rasio ke 16:9, mode blur.
   await page.getByRole("button", { name: /Neon Promo/ }).click();
   await page

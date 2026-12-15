@@ -2293,15 +2293,140 @@ p {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* ---------- Editor: satu layar penuh ---------- */
+
 .editor-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr) 16px auto;
+  gap: 12px 16px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+
+.card-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Mode editor: halaman melebar penuh, tinggi dikunci ke viewport. */
+body:has(.editor-layout) .app {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body:has(.editor-layout) .page {
+  width: 100%;
+  max-width: none;
+  padding: 8px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body:has(.editor-layout) .project-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(.editor-layout) .app-footer {
+  display: none;
+}
+
+body:has(.editor-layout) .heading-row {
+  margin-bottom: 6px;
+  align-items: center;
+  flex: none;
+}
+
+body:has(.editor-layout) .heading-row h1 {
+  font-size: 19px;
+  margin: 0;
+  letter-spacing: -0.4px;
+}
+
+body:has(.editor-layout) .heading-path,
+body:has(.editor-layout) .back-link,
+body:has(.editor-layout) .kicker {
+  display: none;
+}
+
+body:has(.editor-layout) .heading-actions .btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+body:has(.editor-layout) .stepper-row {
+  margin-bottom: 8px;
+  flex: none;
+}
+
+body:has(.editor-layout) .stepper {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+body:has(.editor-layout) .workspace-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+body:has(.editor-layout) .content-card {
+  flex: 1;
+  padding: 10px 12px 12px;
+  min-height: 0;
+  border-radius: 16px;
+}
+
+body:has(.editor-layout) .editor-stage {
+  min-height: 0;
+}
+
+body:has(.editor-layout) .editor-stage .card-head {
+  margin-bottom: 8px;
+  align-items: center;
+}
+
+body:has(.editor-layout) .editor-stage .card-head h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+/* Deskripsi kepala kartu disembunyikan di mode satu layar (keterangan
+   caption kosong tetap tampil di bawah monitor). */
+body:has(.editor-layout) .editor-stage .card-head p {
+  display: none;
 }
 
 .editor-inspector {
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 14px 16px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.editor-inspector .inspector-tabs {
+  position: sticky;
+  top: -14px;
+  z-index: 6;
+  margin: -14px -16px 14px;
+  padding: 14px 16px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
 .editor-inspector > .section-label:first-child {
@@ -2660,25 +2785,104 @@ button.preset-card:hover {
 }
 
 .editor-preview-col {
-  position: sticky;
-  top: 86px;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+  gap: 10px;
 }
 
-.editor-monitor {
+.editor-stage-card {
+  flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
+.editor-stage-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 16px;
+  background: radial-gradient(
+    circle at 50% 42%,
+    #fffdf8 0%,
+    #f4ecdf 62%,
+    #e9dfcd 100%
+  );
+  container-type: size;
+}
+
+.editor-stage-bg {
+  position: absolute;
+  inset: -10%;
+  width: 120%;
+  height: 120%;
+  object-fit: cover;
+  filter: blur(30px) saturate(1.2);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.editor-stage-canvas::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(255, 255, 255, 0.18),
+    rgba(255, 251, 243, 0.68) 78%
+  );
+  pointer-events: none;
+}
+
+.editor-stage-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--ink2);
+  font-size: 9.5px;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+}
+
+.editor-stage-hint {
+  margin: 0;
+  padding: 0 4px;
+  flex: none;
+}
+
+/* Lebar video mengikuti tinggi panggung (container query) supaya selalu
+   sebesar mungkin tanpa merusak rasio 9:16 / 16:9. */
 .editor-player-frame {
-  margin: 0 auto;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  height: auto;
+  width: min(100cqw, calc(100cqh * var(--arw) / var(--arh)));
+  aspect-ratio: var(--arw) / var(--arh);
   max-width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  border-radius: 7px;
+  max-height: 100%;
+  margin: 0 auto;
+  border: 1px solid rgba(31, 29, 26, 0.55);
+  border-radius: 10px;
   overflow: hidden;
   background: #141210;
+  box-shadow:
+    0 20px 48px rgba(31, 29, 26, 0.24),
+    0 0 0 5px rgba(255, 255, 255, 0.65);
 }
 
 .editor-timeline {
@@ -2798,9 +3002,12 @@ button.preset-card:hover {
 .editor-timeline-new {
   grid-column: 1 / -1;
   min-height: 0;
+  /* Katup pengaman: timeline tidak boleh mendorong preview keluar kartu. */
+  max-height: 55dvh;
 }
 
 .tl-resize-handle {
+  position: relative;
   grid-column: 1 / -1;
   height: 16px;
   display: flex;
@@ -2809,6 +3016,43 @@ button.preset-card:hover {
   cursor: row-resize;
   touch-action: none;
   user-select: none;
+}
+
+.tl-collapse-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink2);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.tl-collapse-btn:hover {
+  background: var(--sunSoft);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* Timeline terlipat: hanya toolbar yang tampil, video dapat ruang ekstra. */
+.editor-timeline-new.is-collapsed .tl-toolbar {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.editor-timeline-new.is-collapsed .tl-body {
+  display: none;
 }
 
 .tl-resize-handle span {
@@ -2941,14 +3185,19 @@ button.preset-card:hover {
 .tl-body {
   display: grid;
   grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   flex: 1;
+  /* Baris yang terpotong di bawah memudar, bukan terlihat seperti bug. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
 }
 
 .tl-labels {
   display: flex;
   flex-direction: column;
   padding-top: 0;
+  overflow: hidden;
 }
 
 .tl-label-row {
@@ -2965,10 +3214,25 @@ button.preset-card:hover {
 .tl-scroll {
   position: relative;
   overflow-x: auto;
-  overflow-y: auto;
+  overflow-y: scroll;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line2) transparent;
+}
+
+.editor-inspector::-webkit-scrollbar,
+.tl-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.editor-inspector::-webkit-scrollbar-thumb,
+.tl-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--line2);
+}
+
+.editor-inspector::-webkit-scrollbar-track,
+.tl-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .tl.is-drop .tl-scroll {
@@ -3930,6 +4194,90 @@ a.btn {
   flex-shrink: 0;
 }
 
+/* Bar kontrol pemutar editor (referensi PLANET STORY) */
+
+.transport-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 3px 14px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.transport-time {
+  font-size: 11.5px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.transport-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.transport-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink2);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.transport-btn:hover:not(:disabled) {
+  background: var(--sunSoft);
+  color: var(--ink);
+}
+
+.transport-btn:disabled,
+.transport-play:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.transport-play {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease;
+}
+
+.transport-play:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.transport-play:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0 0 0 var(--ink);
+}
+
+.transport-hint {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .right-actions {
   display: flex;
   gap: 8px;
@@ -4357,13 +4705,43 @@ a.btn {
 }
 
 @media (max-width: 1080px) {
-  .editor-layout {
-    grid-template-columns: 1fr;
+  body:has(.editor-layout) .app {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
   }
 
-  .editor-preview-col {
-    position: static;
-    order: -1;
+  body:has(.editor-layout) .page {
+    padding: 8px 10px 12px;
+  }
+
+  body:has(.editor-layout) .workspace-layout {
+    flex: none;
+  }
+
+  .editor-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    height: auto;
+    flex: none;
+  }
+
+  .editor-stage-card {
+    flex: none;
+  }
+
+  .editor-stage-canvas {
+    flex: none;
+    height: clamp(340px, 56vh, 520px);
+  }
+
+  .editor-inspector {
+    height: auto;
+    max-height: 70vh;
+  }
+
+  .transport-hint {
+    display: none;
   }
 }
 

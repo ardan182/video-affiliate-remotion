@@ -87,11 +87,10 @@ try {
   await page.getByRole("button", { name: "Mulai render" }).click();
 
   // Tunggu hasil render muncul (progres nyata dari CLI).
-  await page.getByText("Hasil render terakhir").waitFor({ timeout: 900_000 });
+  await page.getByRole("heading", { name: "Render selesai" }).waitFor({ timeout: 900_000 });
   await page.getByRole("link", { name: /Unduh MP4/ }).waitFor({ timeout: 15_000 });
   await page.getByRole("link", { name: /Unduh SRT/ }).waitFor({ timeout: 15_000 });
 
-  await page.locator(".render-result-card").scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${outDir}/e2e-render.png` });
 
   const apiProject = await (
